@@ -11,7 +11,7 @@ import db
 from db import adb
 import mechanics.social.relationships.relationships_engine
 from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context
-from ...security import verify_session_participant
+from ...security import resolve_debug_reveal_all, verify_session_participant
 from .common import (
     _get_contacts_ro,
     _infer_school_grade_badge,
@@ -1014,8 +1014,9 @@ async def get_contacts(session_id: int, user_id: int | None = Query(None), reque
     """Fetches explicitly added NPC contacts and starting family (`acquaintances` retired to Known Characters)."""
     user_id = user_id if isinstance(user_id, (int, str)) and not isinstance(user_id, bool) else None
     raw_sess = await adb(db.get_session, session_id)
+    verified_uid = None
     if raw_sess:
-        await verify_session_participant(request, session_id, user_id, session=raw_sess)
+        _, verified_uid = await verify_session_participant(request, session_id, user_id, session=raw_sess)
     else:
         await _verify_missing_session_codex_auth(request, user_id)
     session = raw_sess or {}
@@ -1026,9 +1027,9 @@ async def get_contacts(session_id: int, user_id: int | None = Query(None), reque
         if isinstance(user_id, int)
         else (int(user_id) if isinstance(user_id, str) and user_id.isdigit() else None)
     )
-    lookup_uid = valid_uid or session.get("host_user_id") or 0
+    lookup_uid = verified_uid or valid_uid or session.get("host_user_id") or 0
     settings = await adb(db.get_settings, lookup_uid) if lookup_uid else {}
-    debug_reveal_all = bool((settings or {}).get("debug_reveal_all_info", 0))
+    debug_reveal_all = await resolve_debug_reveal_all(request, settings)
     from content.scenario_data import is_nsfw_scenario
 
     char_row = await adb(db.get_character, lookup_uid, session_id=session_id) if lookup_uid else None

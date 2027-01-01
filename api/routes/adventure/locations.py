@@ -1142,6 +1142,10 @@ async def get_world_map_locations(session_id: int, user_id: int | None = None, r
     if await adb(_locations_seed_needed, session_id, scen_key, current_loc, char_name):
         try:
             async with distributed_session_lock(session_id):
+                fresh_sess = await adb(db.get_session, session_id)
+                if isinstance(fresh_sess, dict):
+                    scen_key = fresh_sess.get("scenario", scen_key)
+                    current_loc = fresh_sess.get("current_location") or ""
                 await adb(
                     _seed_missing_locations_and_waypoints,
                     session_id,

@@ -95,6 +95,10 @@ export function usePhoneCommerceControllers({
   }, [boardMode]);
 
   useEffect(() => {
+    preserveFeedbackOnReloadRef.current = false;
+  }, [session?.id, storeMode]);
+
+  useEffect(() => {
     if (!isOpen || !isShopApp || commsOffline || !session?.id || !user?.user_id) {
       if (shopAbortRef.current) {
         try {
@@ -214,6 +218,7 @@ export function usePhoneCommerceControllers({
           );
         } else {
           preserveFeedbackOnReloadRef.current = true;
+          setShopReloadNonce((n) => n + 1);
         }
       }
       if (onRefreshInventory) onRefreshInventory();

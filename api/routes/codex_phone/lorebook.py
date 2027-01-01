@@ -209,8 +209,9 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
 
     user_id = user_id if isinstance(user_id, (int, str)) and not isinstance(user_id, bool) else None
     raw_sess = await adb(db.get_session, session_id)
+    eff_uid = None
     if raw_sess:
-        await verify_session_participant(request, session_id, user_id, session=raw_sess)
+        _, eff_uid = await verify_session_participant(request, session_id, user_id, session=raw_sess)
     else:
         await _verify_missing_session_codex_auth(request, user_id)
     session = raw_sess or {}
@@ -223,7 +224,7 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
         if isinstance(user_id, int)
         else (int(user_id) if isinstance(user_id, str) and user_id.isdigit() else None)
     )
-    lookup_uid = valid_uid or session.get("host_user_id") or 0
+    lookup_uid = valid_uid or eff_uid or session.get("host_user_id") or 0
     settings = await adb(db.get_settings, lookup_uid) if lookup_uid else {}
     debug_reveal_all = await resolve_debug_reveal_all(request, settings)
     phys_st = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else None
@@ -281,6 +282,10 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
         str(n.get("name") or "").strip().lower()
         for n in (curr_npcs or [])
         if isinstance(n, dict) and n.get("name") and _is_ephemeral_desire_npc(n)
+    } | {
+        str(w.get("name") or "").strip().lower()
+        for w in (wr_rows_codex or [])
+        if isinstance(w, dict) and w.get("name") and _is_ephemeral_desire_npc(w)
     }
     met_in_story_names = collect_met_npc_names(
         session,
@@ -319,10 +324,15 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                     if p_name == player_char_name:
                         continue
                     c = contact_map.get(p_name)
-                    if (c is not None and _is_ephemeral_desire_npc(c)) or p_name in ephemeral_desire_names:
+                    wr_ent = _find_wr_entry(it_dict.get("name") or p_name, wr_by_name, wr_rows_codex)
+                    if (
+                        (c is not None and _is_ephemeral_desire_npc(c))
+                        or _is_ephemeral_desire_npc(it_dict)
+                        or (wr_ent is not None and _is_ephemeral_desire_npc(wr_ent))
+                        or p_name in ephemeral_desire_names
+                    ):
                         continue
                     dir_entry = dir_by_name.get(p_name)
-                    wr_ent = _find_wr_entry(it_dict.get("name") or p_name, wr_by_name, wr_rows_codex)
                     score = int(it_dict.get("relationship_score", 0) or 0)
                     if c:
                         score = int(c.get("relationship_score", 0) or 0)
@@ -594,6 +604,11 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                 if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == met_name_lower:
                     matched_curr_npc = n
                     break
+            if (
+                (wr_entry_m is not None and _is_ephemeral_desire_npc(wr_entry_m))
+                or (matched_curr_npc is not None and _is_ephemeral_desire_npc(matched_curr_npc))
+            ):
+                continue
 
             display_name = (
                 (r_entry.get("name") if r_entry else None)

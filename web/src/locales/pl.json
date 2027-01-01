@@ -2590,7 +2590,15 @@
       "tag_report_card": "Oceny",
       "tag_snow_closure": "Zamknięcie",
       "tag_verified_lead": "Potwierdzony trop",
-      "verified_lead": "Potwierdzony trop"
+      "verified_lead": "Potwierdzony trop",
+      "tag_rumor": "Plotka",
+      "tag_campus_life": "Życie kampusu",
+      "tag_breakup_watch": "Rozstania",
+      "tag_birthday_toast": "Urodziny",
+      "tag_festival_sighting": "Festiwal",
+      "tag_snowed_in": "Zasypani",
+      "tag_gossip": "Plotki",
+      "tag_scandal": "Skandal"
     },
     "peers": {
       "search_placeholder": "Szukaj imienia lub @uchwytu...",
@@ -3152,7 +3160,12 @@
     "expand_room": "Rozwiń {{name}}",
     "collapse_room": "Zwiń {{name}}",
     "legend_patron_label": "Siedziba Bytu",
-    "legend_patron_desc": "Odizolowany próg lub komora przechowawcza mieszcząca Patrona."
+    "legend_patron_desc": "Odizolowany próg lub komora przechowawcza mieszcząca Patrona.",
+    "eta_walk": "{{duration}} pieszo",
+    "eta_transit": "{{duration}} komunikacją",
+    "eta_trek": "{{duration}} wędrówki",
+    "eta_transit_prefix": "Tranzyt • {{eta}}",
+    "instant_local": "Na miejscu"
   },
   "merchant": {
     "title_fallback": "Emporium Kupieckie",

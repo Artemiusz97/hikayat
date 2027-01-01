@@ -6,6 +6,7 @@ import {
   getQuestBadgeMeta,
 } from './useWorldMapModel';
 import WorldMapIconTooltip, { getAtlasIconMeta } from './WorldMapIconTooltip';
+import { formatLocalizedTravelTag } from './travelTag';
 
 const NPC_POPOVER_NAME_CAP = 8;
 
@@ -189,10 +190,11 @@ const WorldMapRoomTree = ({
 
         const roomRefKey = `${zoneName}::${placeName}::${nodeName}`.toLowerCase();
         const weatherDelay = Number(node.weather_delay_minutes || 0);
-        const travelLabel = !isHere && node.travel_tag && node.travel_tag !== 'Here'
+        const localizedTravelTag = !isHere ? formatLocalizedTravelTag(node.travel_tag, t) : '';
+        const travelLabel = localizedTravelTag
           ? t('atlas.travel_with_tag', {
-              tag: node.travel_tag,
-              defaultValue: `Travel · ${node.travel_tag}`,
+              tag: localizedTravelTag,
+              defaultValue: `Travel · ${localizedTravelTag}`,
             })
           : t('atlas.travel', 'Travel');
 

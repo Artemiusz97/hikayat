@@ -110,10 +110,12 @@ const CharacterSheet = ({
 
   const [pinnedSpellIds, setPinnedSpellIds] = useState(serverPinnedSpellIds);
   const pinnedSpellIdsRef = useRef(serverPinnedSpellIds);
+  const confirmedPinnedSpellIdsRef = useRef(serverPinnedSpellIds);
   pinnedSpellIdsRef.current = pinnedSpellIds;
 
   useEffect(() => {
     if (pinPendingCountRef.current === 0) {
+      confirmedPinnedSpellIdsRef.current = serverPinnedSpellIds;
       setPinnedSpellIds(serverPinnedSpellIds);
     }
   }, [serverPinnedSpellIds]);
@@ -145,16 +147,20 @@ const CharacterSheet = ({
               character_id: cid,
             }),
           });
+          const synced = Array.isArray(res?.pinned_spells)
+            ? res.pinned_spells.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
+            : nextPins;
+          confirmedPinnedSpellIdsRef.current = synced;
           if (Array.isArray(res?.pinned_spells) && pinPendingCountRef.current === 1) {
-            const synced = res.pinned_spells.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean);
             pinnedSpellIdsRef.current = synced;
             setPinnedSpellIds(synced);
           }
           await onRefreshCharacter?.();
         } catch {
           if (pinPendingCountRef.current === 1) {
-            pinnedSpellIdsRef.current = prevPins;
-            setPinnedSpellIds(prevPins);
+            const rollback = confirmedPinnedSpellIdsRef.current;
+            pinnedSpellIdsRef.current = rollback;
+            setPinnedSpellIds(rollback);
           }
         } finally {
           pinPendingCountRef.current = Math.max(0, pinPendingCountRef.current - 1);

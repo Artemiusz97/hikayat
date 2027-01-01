@@ -1855,6 +1855,7 @@ async def assemble_and_call_turn_llm(
             _overhear_beat_meta_pa = {
                 "speakers": list(_oh_beat.speakers),
                 "topic_kind": _oh_beat.topic_kind,
+                "topic_summary": _oh_beat.topic_summary,
                 "surfaced_fact_key": _oh_beat.surfaced_fact_key,
                 "source_actor_key": _oh_beat.source_actor_key,
                 "is_explicit": _oh_beat.is_explicit,

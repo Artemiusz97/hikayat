@@ -201,7 +201,7 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
             stageKey === 'soft_romance' ||
             stageKey === 'charged' ||
             stageKey === 'aftercare';
-          const hasTurnOffEvent = Boolean(intUp.turn_off_triggered);
+          const hasTurnOffEvent = Boolean(intUp.turn_off_triggered || intUp.turn_off_terminated);
           if (!hasTurnOffEvent && (!intUp.active || isWarmupOrAftercare)) {
             return null;
           }
@@ -237,7 +237,7 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
                   },
                 ];
           const turnOffDetected =
-            Boolean(intUp.turn_off_triggered) ||
+            Boolean(intUp.turn_off_triggered || intUp.turn_off_terminated) ||
             partnerList.some(
               (p) =>
                 (p.status_key ||

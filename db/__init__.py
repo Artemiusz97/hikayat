@@ -564,6 +564,7 @@ from .world.shops_repo import (
 )
 from .world.properties import (
     atomic_purchase_property,
+    extract_equipped_carry_bonuses,
     get_character_inventory_capacity,
     get_player_properties,
     get_primary_property,
@@ -810,6 +811,7 @@ __all__ = [
     "expire_quest_and_waypoints",
     "export_adventure_save_bundle",
     "extract_autosave_trigger",
+    "extract_equipped_carry_bonuses",
     "fail_quest_and_waypoints",
     "finalize_overwritten_slot_session",
     "finalize_turn_memory",

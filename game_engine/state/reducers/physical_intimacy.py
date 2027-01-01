@@ -1016,7 +1016,7 @@ def _apply_aftercare_transition(
         )
         _max_rem_stage = max(
             _rem_active_stages,
-            key=lambda s: STAGE_ORDER.index(s) if s in STAGE_ORDER else 0,
+            key=lambda s: STAGE_ORDER.get(s, 0),
         )
         _flow_ac["stage"] = _max_rem_stage
         _flow_ac["stage_key"] = STAGE_KEY_MAP.get(_max_rem_stage, _flow_ac.get("stage_key"))
@@ -1375,7 +1375,7 @@ def _sync_excitement_arousal_statuses(
                     else db.get_character(u_id, session_id=pctx.session_id, include_overrides=False)
                 )
                 c_effs = _parse_status_effects(char_record.get("status_effects") if char_record else [])
-                if any("aroused" in str(s).lower() for s in c_effs):
+                if any("aroused" in str(s).lower() or "put off" in str(s).lower() for s in c_effs):
                     new_c_effs, next_aroused_t = _tick_aroused_status_list(c_effs)
                     db.set_status_effects(u_id, new_c_effs, session_id=pctx.session_id, character_id=char_record.get("id") if char_record else None)
                     if isinstance(lead_c, dict):
@@ -1393,7 +1393,7 @@ def _sync_excitement_arousal_statuses(
                 for c_full in (db.get_contacts(pctx.session_id, resolve_relations=False) or []):
                     if isinstance(c_full, dict) and c_full.get("name"):
                         c_effs = list(c_full.get("status_effects") or [])
-                        if any("aroused" in str(s).lower() for s in c_effs):
+                        if any("aroused" in str(s).lower() or "put off" in str(s).lower() for s in c_effs):
                             new_npc_effs, next_npc_t = _tick_aroused_status_list(c_effs)
                             c_id = c_full.get("npc_id") or c_full.get("contact_id") or str(c_full.get("name")).lower().replace(" ", "_")
                             db.update_contact_status_effects(pctx.session_id, c_id, pctx.first_char_id, new_npc_effs)

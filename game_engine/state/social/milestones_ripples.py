@@ -749,9 +749,12 @@ def apply_npc_milestones_persistence_and_ripples(
 
     if not is_child_target and session_id and resolved_milestone_ev and upserted:
         try:
-            from mechanics.intimacy.ledger import record_intimate_turn_encounter
+            from mechanics.intimacy.ledger import (
+                is_physical_milestone_event,
+                record_intimate_turn_encounter,
+            )
             u_dict = upserted if isinstance(upserted, dict) else {}
-            record_intimate_turn_encounter(
+            _rec_mem, _ = record_intimate_turn_encounter(
                 session_id=session_id,
                 character_id=str(u_dict.get("npc_id") or (contact or {}).get("npc_id") or npc_name),
                 character_name=str(u_dict.get("name") or npc_name),
@@ -764,7 +767,8 @@ def apply_npc_milestones_persistence_and_ripples(
                 location=cur_loc_val,
                 custom_summary=rom_mem or gen_mem or None,
             )
-            if isinstance(outcome, dict):
+            if isinstance(outcome, dict) and _rec_mem is not None and is_physical_milestone_event(resolved_milestone_ev):
+                outcome["_physical_intimate_event_recorded"] = True
                 outcome["_intimate_event_recorded"] = True
         except Exception as _led_err:
             log.warning("Failed to record intimate turn encounter for %s: %s", npc_name, _led_err)
@@ -1093,9 +1097,12 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                     turn_num_scan = _resolve_current_turn_1based(session, outcome)
                     if session_id and resolved_scan_ev:
                         try:
-                            from mechanics.intimacy.ledger import record_intimate_turn_encounter
+                            from mechanics.intimacy.ledger import (
+                                is_physical_milestone_event,
+                                record_intimate_turn_encounter,
+                            )
                             u_sc = upserted_scan if isinstance(upserted_scan, dict) else {}
-                            record_intimate_turn_encounter(
+                            _rec_mem_sc, _ = record_intimate_turn_encounter(
                                 session_id=session_id,
                                 character_id=str(u_sc.get("npc_id") or c.get("npc_id") or c_name),
                                 character_name=str(u_sc.get("name") or c_name),
@@ -1108,7 +1115,8 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                                 location=str(outcome.get("location") or (session or {}).get("current_location") or ""),
                                 custom_summary=rom_mem or gen_mem or None,
                             )
-                            if isinstance(outcome, dict):
+                            if isinstance(outcome, dict) and _rec_mem_sc is not None and is_physical_milestone_event(resolved_scan_ev):
+                                outcome["_physical_intimate_event_recorded"] = True
                                 outcome["_intimate_event_recorded"] = True
                         except Exception as _led_err2:
                             log.warning("Failed to record scanned intimate encounter for %s: %s", c_name, _led_err2)

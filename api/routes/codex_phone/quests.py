@@ -799,13 +799,10 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
             from content import scenario_data as _sd_bty_acc
             if _sd_bty_acc.is_anomalous_incursions_scenario(scen_key):
                 from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
+                from mechanics.social.factions.factions_engine import infer_anomalous_faction_archetype
 
-                _bty_src = parse_anomalous_quest_board_source(quest)
-                _bty_arch = str(
-                    (_bty_src or {}).get("board_faction_archetype")
-                    or (_bty_src or {}).get("faction_archetype_key")
-                    or ""
-                ).strip().lower()
+                _bty_src = str(await adb(parse_anomalous_quest_board_source, quest, session_id) or "").strip().lower()
+                _bty_arch = "" if _bty_src in ("", "freelance_app", "story_quest", "spirit_court") else _bty_src
                 if _bty_arch:
                     _factions_bty = await adb(db.get_factions, session_id)
                     _target_f_bty = next(
@@ -816,6 +813,7 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
                                 str(f.get("faction_archetype_key") or "").strip().lower() == _bty_arch
                                 or str(f.get("archetype") or "").strip().lower() == _bty_arch
                                 or str(f.get("faction_id") or "").strip().lower() == _bty_arch
+                                or infer_anomalous_faction_archetype(f) == _bty_arch
                             )
                         ),
                         None,

@@ -2083,6 +2083,68 @@ def register_session_rollback_hook(cb: Callable[[int], Any]) -> None:
         _SESSION_ROLLBACK_HOOKS.append(cb)
 
 
+def _empty_rollback_counts() -> dict[str, int]:
+    return {
+        "ties_rolled_back": 0,
+        "intimate_events_deleted": 0,
+        "commitments_deleted": 0,
+        "world_events_rolled_back": 0,
+        "dossiers_rolled_back": 0,
+        "spines_rolled_back": 0,
+        "npc_memories_deleted": 0,
+        "digests_deleted": 0,
+        "chronicles_deleted": 0,
+        "turn_outcomes_deleted": 0,
+        "session_clues_deleted": 0,
+        "physical_actors_restored": 0,
+        "garments_restored": 0,
+        "social_discoveries_deleted": 0,
+        "social_composure_restored": 0,
+        "social_daily_restored": 0,
+        "social_topics_restored": 0,
+        "properties_deleted": 0,
+        "spare_keys_pruned": 0,
+        "folklore_villages_reverted": 0,
+        "leyline_reverted": 0,
+        "folklore_hydrations_reverted": 0,
+        "folklore_forms_reverted": 0,
+        "folklore_tokens_reverted": 0,
+        "folklore_companions_pruned": 0,
+        "spirit_nodes_rehidden": 0,
+        "spirit_portals_rehidden": 0,
+        "spirit_courts_deleted": 0,
+        "spirit_rep_reverted": 0,
+        "ghoul_tolls_refunded": 0,
+        "cottages_reverted": 0,
+        "commissions_reverted": 0,
+        "hidden_clubs_reverted": 0,
+        "anomalous_sites_reverted": 0,
+        "contracts_restored": 0,
+        "grudges_restored": 0,
+        "pact_gear_pruned": 0,
+        "world_roster_rolled_back": 0,
+        "epistemic_rolled_back": 0,
+        "realms_deleted": 0,
+        "realms_rehidden": 0,
+        "realms_unpacified": 0,
+        "vessels_reverted": 0,
+        "room_nodes_deleted": 0,
+        "room_edges_deleted": 0,
+        "units_unmaterialized": 0,
+        "cursor_healed": 0,
+        "festival_gossip_deleted": 0,
+        "festival_dms_deleted": 0,
+        "birthday_gifts_deleted": 0,
+        "academic_events_deleted": 0,
+        "bestiary_deleted": 0,
+        "bestiary_restored": 0,
+        "shops_restored": 0,
+        "shops_deleted": 0,
+        "shop_snapshots_deleted": 0,
+        "phone_notification_acks_deleted": 0,
+    }
+
+
 def rollback_session_normalized_state_after_turn(
     session_id: int,
     turn_number: int,
@@ -2091,58 +2153,7 @@ def rollback_session_normalized_state_after_turn(
 ) -> dict:
     """Atomically rolls back social_ties, intimate_events, commitments_ledger, world_events, quest_dossiers, campaign_spines, npc_memories, and session_digests after turn_number."""
     if not session_id:
-        return {
-            "ties_rolled_back": 0,
-            "intimate_events_deleted": 0,
-            "commitments_deleted": 0,
-            "world_events_rolled_back": 0,
-            "dossiers_rolled_back": 0,
-            "spines_rolled_back": 0,
-            "npc_memories_deleted": 0,
-            "digests_deleted": 0,
-            "chronicles_deleted": 0,
-            "turn_outcomes_deleted": 0,
-            "session_clues_deleted": 0,
-            "physical_actors_restored": 0,
-            "garments_restored": 0,
-            "properties_deleted": 0,
-            "spare_keys_pruned": 0,
-            "folklore_villages_reverted": 0,
-            "leyline_reverted": 0,
-            "folklore_hydrations_reverted": 0,
-            "folklore_forms_reverted": 0,
-            "folklore_tokens_reverted": 0,
-            "folklore_companions_pruned": 0,
-            "spirit_nodes_rehidden": 0,
-            "spirit_portals_rehidden": 0,
-            "spirit_courts_deleted": 0,
-            "spirit_rep_reverted": 0,
-            "ghoul_tolls_refunded": 0,
-            "cottages_reverted": 0,
-            "commissions_reverted": 0,
-            "contracts_restored": 0,
-            "grudges_restored": 0,
-            "pact_gear_pruned": 0,
-            "world_roster_rolled_back": 0,
-            "epistemic_rolled_back": 0,
-            "realms_deleted": 0,
-            "realms_rehidden": 0,
-            "realms_unpacified": 0,
-            "vessels_reverted": 0,
-            "room_nodes_deleted": 0,
-            "room_edges_deleted": 0,
-            "units_unmaterialized": 0,
-            "cursor_healed": 0,
-            "festival_gossip_deleted": 0,
-            "festival_dms_deleted": 0,
-            "birthday_gifts_deleted": 0,
-            "academic_events_deleted": 0,
-            "bestiary_deleted": 0,
-            "bestiary_restored": 0,
-            "shops_restored": 0,
-            "shops_deleted": 0,
-            "shop_snapshots_deleted": 0,
-        }
+        return _empty_rollback_counts()
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
     from ..world.world_events import rollback_world_events_after_turn
@@ -2284,10 +2295,23 @@ def rollback_session_normalized_state_after_turn(
                  AND linked_quest_id != ''
                  AND linked_quest_id NOT IN (SELECT quest_id FROM quests WHERE session_id = ?)
                  AND (
-                     character_id IN (SELECT id FROM characters WHERE active_session_id = ? OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?))
-                     OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
+                     character_id IN (
+                         SELECT c.id FROM characters c
+                         JOIN sessions s ON s.id = ?
+                         WHERE c.id = s.character_id
+                            OR c.active_session_id = s.id
+                            OR (
+                                c.is_active = 1
+                                AND (c.active_session_id IS NULL OR c.active_session_id = s.id)
+                                AND c.user_id = s.host_user_id
+                            )
+                     )
+                     OR (
+                         character_id IS NULL
+                         AND user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
+                     )
                  )""",
-            (session_id, session_id, session_id, session_id),
+            (session_id, session_id, session_id),
         )
         conn.execute(
             """UPDATE inventory
@@ -2299,10 +2323,23 @@ def rollback_session_normalized_state_after_turn(
                      OR linked_quest_id IN (SELECT quest_id FROM quests WHERE session_id = ? AND dossier_stage = 'pitch')
                  )
                  AND (
-                     character_id IN (SELECT id FROM characters WHERE active_session_id = ? OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?))
-                     OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
+                     character_id IN (
+                         SELECT c.id FROM characters c
+                         JOIN sessions s ON s.id = ?
+                         WHERE c.id = s.character_id
+                            OR c.active_session_id = s.id
+                            OR (
+                                c.is_active = 1
+                                AND (c.active_session_id IS NULL OR c.active_session_id = s.id)
+                                AND c.user_id = s.host_user_id
+                            )
+                     )
+                     OR (
+                         character_id IS NULL
+                         AND user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
+                     )
                  )""",
-            (session_id, session_id, session_id, session_id, session_id),
+            (session_id, session_id, session_id, session_id),
         )
 
         cur_ch = conn.execute(

@@ -509,6 +509,11 @@ def project_preferences_to_legacy_fields(prefs: Mapping[str, Any]) -> Dict[str, 
     if sig_kink:
         k_name = INTIMATE_PREFERENCE_CATALOG[sig_kink].name
         desires_combined.append(k_name)
+    for pid in likes:
+        sp = INTIMATE_PREFERENCE_CATALOG[pid]
+        if sp.is_kink and pid != sig_kink:
+            if sp.name.lower() not in {x.lower() for x in desires_combined}:
+                desires_combined.append(sp.name)
     for cl in custom_likes:
         if cl.lower() not in {x.lower() for x in desires_combined}:
             desires_combined.append(cl)
@@ -578,6 +583,8 @@ def normalize_intimate_preferences(
                 if sp.is_kink:
                     if not sig_kink:
                         sig_kink = cid
+                    elif cid != sig_kink and not (is_fem and sp.gender_guard == "non_female"):
+                        _add_unique(likes, cid)
                 elif not (is_fem and sp.gender_guard == "non_female"):
                     _add_unique(likes, cid)
             else:
@@ -587,7 +594,12 @@ def normalize_intimate_preferences(
         if raw_sk:
             sk_cid = resolve_preference_id(raw_sk)
             if sk_cid and INTIMATE_PREFERENCE_CATALOG[sk_cid].is_kink:
+                if sig_kink and sig_kink != sk_cid:
+                    old_sk_sp = INTIMATE_PREFERENCE_CATALOG[sig_kink]
+                    if not (is_fem and old_sk_sp.gender_guard == "non_female"):
+                        _add_unique(likes, sig_kink)
                 sig_kink = sk_cid
+                likes = [x for x in likes if x != sk_cid]
 
         for tok in _split_raw_tokens(raw_struct.get("dislikes")):
             cid = resolve_preference_id(tok)

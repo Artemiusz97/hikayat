@@ -709,12 +709,14 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
                 )
                 for k in _intimate_keys:
-                    if k in cur_app and k not in cur_prof:
+                    if k == "intimate_preferences":
+                        incoming_ip = cur_app.get(k)
+                        if isinstance(incoming_ip, dict) and incoming_ip and not cur_prof.get(k):
+                            cur_prof[k] = dict(incoming_ip)
+                    elif k in cur_app and k not in cur_prof:
                         cur_prof[k] = cur_app[k]
                     elif k == "had_first_time_with_player" and cur_app.get(k):
                         cur_prof[k] = cur_app[k]
-                    elif k == "intimate_preferences" and isinstance(cur_app.get(k), dict) and cur_app.get(k) and k not in cur_prof:
-                        cur_prof[k] = dict(cur_app[k])
                     cur_app.pop(k, None)
                 if cur_app.get("openness") not in (None, "") and not cur_prof.get("erotic_openness"):
                     cur_prof["erotic_openness"] = cur_app["openness"]
@@ -2318,13 +2320,20 @@ def update_contact_status_effects(session_id: int, npc_id: str, character_id: in
                ORDER BY id DESC LIMIT 1""",
             (session_id, character_id, character_id, clean_id, clean_name, clean_name, clean_id)
         ).fetchone()
+        def _esc_like(val: str) -> str:
+            return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
         if not row:
             row = conn.execute(
-                """SELECT id, basic_info_json FROM contacts
+                r"""SELECT id, basic_info_json FROM contacts
                    WHERE session_id=? AND (? = 0 OR character_id=? OR character_id=0)
-                   AND (npc_id LIKE ? OR lower(name) LIKE ? OR ? LIKE (lower(name) || '%'))
+                   AND (
+                       npc_id LIKE ? ESCAPE '\'
+                       OR lower(name) LIKE ? ESCAPE '\'
+                       OR ? LIKE (replace(replace(replace(lower(name), '\', '\\'), '%', '\%'), '_', '\_') || ' %') ESCAPE '\'
+                   )
                    ORDER BY id DESC LIMIT 1""",
-                (session_id, character_id, character_id, f"{clean_id}_%", f"{clean_name} %", clean_name)
+                (session_id, character_id, character_id, f"{_esc_like(clean_id)}_%", f"{_esc_like(clean_name)} %", clean_name)
             ).fetchone()
         if not row:
             return False

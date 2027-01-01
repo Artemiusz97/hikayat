@@ -66,6 +66,24 @@ from mechanics.world.calendar import (
 
 logger = logging.getLogger("hikayat.image_composer")
 
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
 # Standard SDXL / Illustrious Training Bucket Dimensions
 DIMENSION_PORTRAIT = "832x1216"
 DIMENSION_WIDE = "1216x832"
@@ -945,12 +963,12 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
                 if not any(b in t.lower() for b in _cn_low if b in ("gloves", "hat", "helmet", "hood", "mask", "glasses", "coat", "jacket", "cloak", "shoes", "boots"))
             ]
 
-    if npc_data.get("pact_id"):
+    if npc_data.get("pact_id") and npc_data.get("_scenario"):
         try:
             from mechanics.magic.pacts import collect_pact_sdxl_tags
             pact_sdxl = collect_pact_sdxl_tags(
                 [{"patron_id": npc_data["pact_id"], "tier": npc_data.get("pact_tier", 1), "status": "active"}],
-                scenario_or_key=str(npc_data.get("_scenario") or "anomalous_incursions"),
+                scenario_or_key=str(npc_data.get("_scenario") or ""),
             )
             for p_tag in pact_sdxl:
                 if p_tag and p_tag not in tags:
@@ -1557,7 +1575,7 @@ def format_weather_and_atmosphere_tags(
     realm_hud = sess_dict.get("realm_hud") if isinstance(sess_dict.get("realm_hud"), dict) else {}
     realm_id = str(realm_hud.get("realm_id") or sess_dict.get("active_realm_id") or "").strip()
     is_stasis = bool(
-        (realm_hud.get("time_scale") is not None and float(realm_hud.get("time_scale")) <= 0.0)
+        (realm_hud.get("time_scale") is not None and _safe_float(realm_hud.get("time_scale"), 1.0) <= 0.0)
         or (isinstance(sess_dict.get("calendar"), dict) and sess_dict["calendar"].get("is_temporal_stasis"))
     )
     sess_id_raw = sess_dict.get("id")
@@ -1595,7 +1613,7 @@ def format_weather_and_atmosphere_tags(
         )
 
     if isinstance(sess_dict.get("weather"), dict) and isinstance(sess_dict["weather"].get("active"), dict):
-        eff_day_a = int(out_dict.get("current_day") or sess_dict.get("current_day") or 1)
+        eff_day_a = _safe_int(out_dict.get("current_day") or sess_dict.get("current_day"), 1) or 1
         cal_date_a = (
             sess_dict["calendar"]
             if isinstance(sess_dict.get("calendar"), dict)
@@ -1626,18 +1644,18 @@ def format_weather_and_atmosphere_tags(
         or bool(cal_state)
     )
     if has_auth_clock:
-        eff_day_b = int(
+        eff_day_b = _safe_int(
             out_dict.get("current_day")
             or sess_dict.get("current_day")
-            or (sess_dict.get("calendar") or {}).get("total_day")
-            or 1
-        )
+            or (sess_dict.get("calendar") or {}).get("total_day"),
+            1,
+        ) or 1
         raw_min_b = (
             out_dict.get("current_minute")
             if out_dict.get("current_minute") is not None
             else sess_dict.get("current_minute")
         )
-        eff_min_b = int(480 if raw_min_b is None else raw_min_b)
+        eff_min_b = _safe_int(raw_min_b, 480)
         cal_date_b = (
             sess_dict["calendar"]
             if isinstance(sess_dict.get("calendar"), dict)
@@ -1741,6 +1759,8 @@ def _get_npc_profile(session_id: int, npc_name: str, session: Dict[str, Any]) ->
     """Retrieves or builds the NPC profile dict from DB contacts, world roster, or session current_npcs."""
     clean_name = str(npc_name or "").strip()
     profile = {"name": clean_name}
+    if isinstance(session, dict) and session.get("scenario"):
+        profile["_scenario"] = str(session.get("scenario"))
 
     # 1. Check session current_npcs
     curr_npcs = session.get("current_npcs") or []
@@ -1897,7 +1917,7 @@ def compose_turn_image_prompt(
         or session.get("current_day") is not None
         or bool(session.get("calendar_state") or session.get("calendar_state_json"))
     ):
-        eff_day_img = int(outcome.get("current_day") or session.get("current_day") or 1)
+        eff_day_img = _safe_int(outcome.get("current_day") or session.get("current_day"), 1) or 1
         cal_state_img = (
             session.get("calendar_state")
             if isinstance(session.get("calendar_state"), dict)
@@ -1959,8 +1979,8 @@ def compose_turn_image_prompt(
         if isinstance(sess_for_weather.get("calendar_state"), dict)
         else sess_for_weather.get("calendar_state_json")
     )
-    eff_day_img_s = int(outcome.get("current_day") or sess_for_weather.get("current_day") or 1)
-    eff_min_img_s = int(480 if curr_min is None else curr_min)
+    eff_day_img_s = _safe_int(outcome.get("current_day") or sess_for_weather.get("current_day"), 1) or 1
+    eff_min_img_s = _safe_int(curr_min, 480)
     has_auth_clock_img = (
         sess_for_weather.get("current_day") is not None
         or outcome.get("current_day") is not None
@@ -2016,10 +2036,15 @@ def compose_turn_image_prompt(
         or (iu_raw_img.get("stage") if iu_raw_img else "")
         or ""
     ).strip().upper()
-    is_turn_off_img = False
+    is_turn_off_img = bool(
+        exc_st_img.get("turn_off_terminated")
+        or (iu_raw_img and iu_raw_img.get("turn_off_terminated"))
+    )
+    _iu_stage = str(iu_raw_img.get("stage") or "").strip().upper() if iu_raw_img else ""
     iu_signals_intimate = bool(
         iu_raw_img
-        and not (str(iu_raw_img.get("stage") or "").upper() == "S0" and iu_raw_img.get("active") is False)
+        and not iu_raw_img.get("turn_off_terminated")
+        and (iu_raw_img.get("active") is True or _iu_stage in ("S3", "S4", "S5", "S6"))
     )
     is_intimate = bool(
         (not is_turn_off_img)
@@ -2262,6 +2287,7 @@ def compose_turn_image_prompt(
         profile = _get_npc_profile(session_id, focal_name, session)
         _fk = match_actor_key(focal_name, actor_clothes) if actor_clothes else ""
         _f_actor = actor_clothes.get(_fk or focal_name, {}) if isinstance(actor_clothes, dict) else {}
+        profile["_scenario"] = scen_key
         profile["_clothing_state"] = _f_actor.get("clothing", {})
         profile["_canonical_outfit"] = _f_actor.get("canonical_outfit", {})
         profile["_active_outfit_preset"] = _f_actor.get("active_outfit_preset", "")
@@ -2326,7 +2352,7 @@ def compose_turn_image_prompt(
             gender_tag = "1animal, no humans"
         else:
             gender_tag = "1girl" if gender_raw in ("female", "f", "woman", "girl") else "1boy"
-        app_tags = format_npc_appearance_tags(profile, intimate_context=eff_intimate)
+        app_tags = format_npc_appearance_tags(profile, intimate_context=bool(eff_intimate and is_nsfw_scen and not has_child_focal))
 
         if eff_intimate and is_nsfw_scen and not has_child_focal:
             intimate_block = compose_intimate_scene_sdxl_block(
@@ -2415,7 +2441,7 @@ def compose_turn_image_prompt(
                 character_count=1,
             )
 
-        expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
+        expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=bool(eff_intimate and is_nsfw_scen and not has_child_focal))
         pose_tags = format_pose_tags(actor_poses.get(focal_name, {}), location=location, focal_point=focal_point)
         camera_tags = "medium shot, upper body, facing viewer, eye level, looking at viewer, shallow depth of field, blurry background, bokeh, cinematic lighting, key visual"
         _solo_umbrella = (
@@ -2442,6 +2468,12 @@ def compose_turn_image_prompt(
         if has_child_focal:
             solo_prompt = _strip_child_nsfw_tags(solo_prompt)
             eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA, profile.get("_sdxl_clothing_negatives") or [])
+        elif not is_nsfw_scen:
+            eff_neg = _join_tags(
+                DEFAULT_NEGATIVE_PROMPT,
+                "nsfw, nude, nipples, explicit",
+                profile.get("_sdxl_clothing_negatives") or [],
+            )
         elif is_nsfw_scen and not eff_intimate:
             eff_neg = _join_tags(
                 DEFAULT_NEGATIVE_PROMPT,
@@ -2467,6 +2499,8 @@ def compose_turn_image_prompt(
     _ak2 = match_actor_key(npc2_name, actor_clothes) if actor_clothes else ""
     _a1 = actor_clothes.get(_ak1 or npc1_name, {}) if isinstance(actor_clothes, dict) else {}
     _a2 = actor_clothes.get(_ak2 or npc2_name, {}) if isinstance(actor_clothes, dict) else {}
+    p1["_scenario"] = scen_key
+    p2["_scenario"] = scen_key
     p1["_clothing_state"] = _a1.get("clothing", {})
     p2["_clothing_state"] = _a2.get("clothing", {})
     p1["_canonical_outfit"] = _a1.get("canonical_outfit", {})
@@ -2556,8 +2590,8 @@ def compose_turn_image_prompt(
     else:
         count_tag = "1boy, 1girl"
 
-    app1 = format_npc_appearance_tags(p1, intimate_context=eff_intimate)
-    app2 = format_npc_appearance_tags(p2, intimate_context=eff_intimate)
+    app1 = format_npc_appearance_tags(p1, intimate_context=bool(eff_intimate and is_nsfw_scen and not has_child_focal))
+    app2 = format_npc_appearance_tags(p2, intimate_context=bool(eff_intimate and is_nsfw_scen and not has_child_focal))
 
     if eff_intimate and is_nsfw_scen and not has_child_focal:
         grp_block = compose_intimate_scene_sdxl_block(
@@ -2614,7 +2648,7 @@ def compose_turn_image_prompt(
             character_count=len(valid_npcs),
         )
 
-    expr1 = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
+    expr1 = format_expression_tags(check_tier, action.get("label", ""), intimate_context=bool(eff_intimate and is_nsfw_scen and not has_child_focal))
     expr2 = "gentle smile, calm, looking at viewer"
     pose1 = format_pose_tags(actor_poses.get(npc1_name, {}), location=location, focal_point=focal_point)
     pose2 = format_pose_tags(actor_poses.get(npc2_name, {}), location=location, focal_point=focal_point)
@@ -2683,6 +2717,13 @@ def compose_turn_image_prompt(
         eff_neg = _join_tags(
             DEFAULT_NEGATIVE_PROMPT,
             _CHILD_NEGATIVE_EXTRA,
+            p1.get("_sdxl_clothing_negatives") or [],
+            p2.get("_sdxl_clothing_negatives") or [],
+        )
+    elif not is_nsfw_scen:
+        eff_neg = _join_tags(
+            DEFAULT_NEGATIVE_PROMPT,
+            "nsfw, nude, nipples, explicit",
             p1.get("_sdxl_clothing_negatives") or [],
             p2.get("_sdxl_clothing_negatives") or [],
         )
@@ -2811,7 +2852,7 @@ def compose_phone_media_prompt(
         )
         phone_season = str(
             resolve_calendar_date(
-                int(sess_dict["current_day"]),
+                _safe_int(sess_dict["current_day"], 1) or 1,
                 season_length=normalize_season_length(sess_dict.get("season_length")),
                 calendar_state=phone_cal_state,
             ).get("season")
@@ -2836,11 +2877,7 @@ def compose_phone_media_prompt(
         (isinstance(sess_dict.get("calendar"), Mapping) and sess_dict["calendar"].get("is_temporal_stasis"))
         or (
             isinstance(sess_dict.get("realm_hud"), Mapping)
-            and float(
-                1.0
-                if sess_dict["realm_hud"].get("time_scale") is None
-                else sess_dict["realm_hud"].get("time_scale")
-            ) <= 0.0
+            and _safe_float(sess_dict["realm_hud"].get("time_scale"), 1.0) <= 0.0
         )
         or str(sess_dict.get("active_realm_id") or "") == SPIRIT_REALM_ID
         or str((sess_dict.get("realm_hud") or {}).get("realm_id") or "") == SPIRIT_REALM_ID
@@ -2848,8 +2885,8 @@ def compose_phone_media_prompt(
     phone_cal_tags = ""
     if not phone_stasis:
         try:
-            phone_day = max(1, int(sess_dict.get("current_day") or 1))
-            phone_min = int(480 if curr_min is None else curr_min) % 1440
+            phone_day = max(1, _safe_int(sess_dict.get("current_day"), 1))
+            phone_min = _safe_int(curr_min, 480) % 1440
             phone_slen = normalize_season_length(sess_dict.get("season_length"))
             phone_cal_st = (
                 sess_dict.get("calendar_state")

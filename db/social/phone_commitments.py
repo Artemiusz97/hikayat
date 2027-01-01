@@ -130,22 +130,35 @@ def get_recent_incoming_phone_messages(session_id: int, limit: int = 10) -> list
         return [dict(r) for r in rows]
 
 
-def mark_phone_messages_read(session_id: int, contact_npc_id: str | None = None) -> int:
+def mark_phone_messages_read(
+    session_id: int,
+    contact_npc_id: str | None = None,
+    *,
+    max_id: int | None = None,
+) -> int:
     """Marks non-player phone messages as read for one contact (or the entire session when None)."""
     if not session_id:
         return 0
+    if max_id is not None and (isinstance(max_id, bool) or int(max_id) <= 0):
+        return 0
+    bound_id = int(max_id) if max_id is not None else None
     with get_conn() as conn:
         if contact_npc_id:
             _, keys = _resolve_phone_contact_keys(conn, session_id, contact_npc_id)
             if not keys:
                 return 0
             placeholders = ",".join("?" for _ in keys)
+            params: list[object] = [session_id, *keys]
+            cursor_clause = ""
+            if bound_id is not None:
+                cursor_clause = " AND id <= ?"
+                params.append(bound_id)
             cur = conn.execute(
                 f"""UPDATE phone_messages
                     SET is_read = 1
                     WHERE session_id = ? AND is_read = 0
-                      AND contact_npc_id IN ({placeholders})""",
-                (session_id, *keys),
+                      AND contact_npc_id IN ({placeholders}){cursor_clause}""",
+                tuple(params),
             )
             if cur.rowcount:
                 conn.execute(
@@ -153,10 +166,16 @@ def mark_phone_messages_read(session_id: int, contact_npc_id: str | None = None)
                     (int(session_id),),
                 )
             return int(cur.rowcount or 0)
-        cur = conn.execute(
-            "UPDATE phone_messages SET is_read = 1 WHERE session_id = ? AND is_read = 0",
-            (session_id,),
-        )
+        if bound_id is not None:
+            cur = conn.execute(
+                "UPDATE phone_messages SET is_read = 1 WHERE session_id = ? AND is_read = 0 AND id <= ?",
+                (session_id, bound_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE phone_messages SET is_read = 1 WHERE session_id = ? AND is_read = 0",
+                (session_id,),
+            )
         if cur.rowcount:
             conn.execute(
                 "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'unread_dms'",
@@ -277,15 +296,24 @@ def delete_phone_gossip_posts_by_ids(session_id: int, post_ids: list[int]) -> in
         return int(cur.rowcount or 0)
 
 
-def mark_gossip_feed_read(session_id: int) -> int:
-    """Marks all PeerPulse gossip posts in a session as read."""
+def mark_gossip_feed_read(session_id: int, *, max_id: int | None = None) -> int:
+    """Marks PeerPulse gossip posts in a session as read (optionally bounded by max_id)."""
     if not session_id:
         return 0
+    if max_id is not None and (isinstance(max_id, bool) or int(max_id) <= 0):
+        return 0
+    bound_id = int(max_id) if max_id is not None else None
     with get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE phone_gossip_feed SET is_read = 1 WHERE session_id = ? AND is_read = 0",
-            (session_id,),
-        )
+        if bound_id is not None:
+            cur = conn.execute(
+                "UPDATE phone_gossip_feed SET is_read = 1 WHERE session_id = ? AND is_read = 0 AND id <= ?",
+                (session_id, bound_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE phone_gossip_feed SET is_read = 1 WHERE session_id = ? AND is_read = 0",
+                (session_id,),
+            )
         if cur.rowcount:
             conn.execute(
                 "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'feed'",

@@ -789,7 +789,7 @@ def get_character_inventory_capacity(
     conn: sqlite3.Connection | None = None,
 ) -> int:
     """
-    Computes total inventory slot capacity for `user_id` (`30 + effective_STR*3 + property_slot_bonus + gear_carry`),
+    Computes total inventory slot capacity for `user_id` (`30 + base_STR*3 + property_slot_bonus + gear_carry + attr_carry_bonus`),
     resolving `active_session_id` automatically when `session_id` is omitted.
     """
     with _conn_ctx(conn) as c:
@@ -872,8 +872,12 @@ def get_character_inventory_capacity(
         return cd.inventory_capacity(strength, bonus_slots=bonus + total_gear_carry + attr_carry_bonus)
 
 
+extract_equipped_carry_bonuses = _extract_equipped_carry_bonuses
+
+
 __all__ = [
     "atomic_purchase_property",
+    "extract_equipped_carry_bonuses",
     "get_character_inventory_capacity",
     "get_player_properties",
     "get_primary_property",

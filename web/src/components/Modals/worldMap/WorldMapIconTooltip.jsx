@@ -342,6 +342,7 @@ const WorldMapIconTooltip = ({
       className="relative inline-flex items-center align-middle shrink-0"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      onBlur={handleBlur}
     >
       <button
         ref={triggerRef}
@@ -351,7 +352,6 @@ const WorldMapIconTooltip = ({
         aria-controls={isOpen ? popoverId : undefined}
         onClick={handleClick}
         onFocus={handleFocus}
-        onBlur={handleBlur}
         className={`inline-flex items-center justify-center gap-1 rounded-md border text-[11px] leading-none px-1.5 py-1 min-h-[24px] min-w-[24px] transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent ${
           className || 'bg-white/[0.06] text-gray-200 border-fantasy-border/50 hover:border-fantasy-accent/70'
         }`}

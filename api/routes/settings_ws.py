@@ -456,23 +456,23 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
         def _apply_sim_instant_spawn() -> tuple[dict[str, Any], list[dict[str, Any]]]:
             with db.UnitOfWork() as _sim_s_conn:
                 spawned_meta = spawn_combat_sim_bout_instant(debug_sid, req.action, conn=_sim_s_conn)
-            enemies_out = list(spawned_meta.get("enemies") or [])
-            fresh_sess = db.get_session(debug_sid)
-            if isinstance(fresh_sess, dict):
-                lead_ch = db.get_character(user_id, session_id=debug_sid)
-                party_arg: list[Any] = []
-                if isinstance(lead_ch, dict):
-                    lead_inv = db.get_inventory(user_id, lead_ch, session_id=debug_sid) or []
-                    party_arg.append((lead_ch, lead_inv))
-                deck_choices = game_engine.build_hybrid_turn_choices(
-                    [],
-                    session=fresh_sess,
-                    party=party_arg,
-                    result={"nearby_enemies": enemies_out},
-                )
-                db.update_session(debug_sid, choices=deck_choices)
-                fresh_sess = db.get_session(debug_sid) or fresh_sess
-            return (dict(fresh_sess) if isinstance(fresh_sess, dict) else {}), enemies_out
+                enemies_out = list(spawned_meta.get("enemies") or [])
+                fresh_sess = db.get_session(debug_sid)
+                if isinstance(fresh_sess, dict):
+                    lead_ch = db.get_character(user_id, session_id=debug_sid)
+                    party_arg: list[Any] = []
+                    if isinstance(lead_ch, dict):
+                        lead_inv = db.get_inventory(user_id, lead_ch, session_id=debug_sid) or []
+                        party_arg.append((lead_ch, lead_inv))
+                    deck_choices = game_engine.build_hybrid_turn_choices(
+                        [],
+                        session=fresh_sess,
+                        party=party_arg,
+                        result={"nearby_enemies": enemies_out},
+                    )
+                    db.update_session(debug_sid, choices=deck_choices)
+                    fresh_sess = db.get_session(debug_sid) or fresh_sess
+                return (dict(fresh_sess) if isinstance(fresh_sess, dict) else {}), enemies_out
 
         async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
             try:

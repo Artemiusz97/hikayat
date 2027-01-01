@@ -853,13 +853,19 @@ def sign_entity_contract(
             (sid, ckey),
         ).fetchone()
         result = _hydrate_contract_row(created_row)
+        if gear_slot:
+            try:
+                from .inventory import _sync_post_equipment_mutation
+                _sync_post_equipment_mutation(
+                    uid,
+                    changed_slot=gear_slot,
+                    character_id=char_id,
+                    session_id=sid,
+                    raise_on_error=False,
+                )
+            except Exception:
+                pass
 
-    if gear_slot:
-        try:
-            from .inventory import _sync_post_equipment_mutation
-            _sync_post_equipment_mutation(uid, changed_slot=gear_slot, raise_on_error=False)
-        except Exception:
-            pass
     return result
 
 
@@ -1039,13 +1045,19 @@ def upgrade_entity_contract_tier(
             "SELECT * FROM session_entity_contracts WHERE id = ?", (current["id"],)
         ).fetchone()
         res = _hydrate_contract_row(updated_row)
+        if gear_slot:
+            try:
+                from .inventory import _sync_post_equipment_mutation
+                _sync_post_equipment_mutation(
+                    uid,
+                    changed_slot=gear_slot,
+                    character_id=raw_char.get("id") or current.get("character_id"),
+                    session_id=sid,
+                    raise_on_error=False,
+                )
+            except Exception:
+                pass
 
-    if gear_slot:
-        try:
-            from .inventory import _sync_post_equipment_mutation
-            _sync_post_equipment_mutation(uid, changed_slot=gear_slot, raise_on_error=False)
-        except Exception:
-            pass
     return res
 
 
@@ -1284,7 +1296,6 @@ def sever_entity_contract(
     hid = str(uid)
     pid = str(patron_id).strip()
     now = time.time()
-    removed_slot: Optional[str] = None
 
     def _run(c: sqlite3.Connection) -> Dict[str, Any]:
         _ensure_contracts_v52_tables(c)
@@ -1313,6 +1324,18 @@ def sever_entity_contract(
                WHERE user_id = ? AND patron_id = ?""",
             (now, uid, pid),
         )
+        if r_slot:
+            try:
+                from .inventory import _sync_post_equipment_mutation
+                _sync_post_equipment_mutation(
+                    uid,
+                    changed_slot=r_slot,
+                    character_id=cur.get("character_id"),
+                    session_id=sid,
+                    raise_on_error=False,
+                )
+            except Exception:
+                pass
         return {"status": new_status, "patron_id": pid, "entity_name": cur["entity_name"], "removed_gear_slot": r_slot}
 
     if conn is not None:
@@ -1320,14 +1343,6 @@ def sever_entity_contract(
     else:
         with UnitOfWork() as uow_c:
             res = _run(uow_c)
-    removed_slot = res.get("removed_gear_slot")
-
-    if removed_slot:
-        try:
-            from .inventory import _sync_post_equipment_mutation
-            _sync_post_equipment_mutation(uid, changed_slot=removed_slot, raise_on_error=False)
-        except Exception:
-            pass
     return res
 
 

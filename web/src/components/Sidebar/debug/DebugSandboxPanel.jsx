@@ -146,6 +146,7 @@ const DebugSandboxPanel = ({
       const sameSession =
         reqSessionGen === sessionGenRef.current &&
         (activeSessionIdRef.current ?? null) === reqSessionId;
+      if (!sameSession) return;
       setDebugStatMode(res.debug_stat_mode || 'off');
       setDebugCheckMode(res.debug_check_mode || 'off');
       if (res.debug_reveal_all_info !== undefined) {
@@ -154,12 +155,11 @@ const DebugSandboxPanel = ({
       setDebugNotice(label || 'Sandbox updated');
       if (
         (payload.action || payload.debug_stat_mode !== undefined) &&
-        onRefreshCharacter &&
-        sameSession
+        onRefreshCharacter
       ) {
         Promise.resolve(onRefreshCharacter()).catch(() => {});
       }
-      if (res.session && onSessionUpdated && sameSession) {
+      if (res.session && onSessionUpdated) {
         onSessionUpdated(res.session);
       }
       if (
@@ -185,6 +185,10 @@ const DebugSandboxPanel = ({
       }
     } catch (err) {
       if (!mountedRef.current) return;
+      const sameSession =
+        reqSessionGen === sessionGenRef.current &&
+        (activeSessionIdRef.current ?? null) === reqSessionId;
+      if (!sameSession) return;
       if (err?.status === 403) {
         setUnauthorized(true);
         return;

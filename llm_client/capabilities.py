@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import random
 import re
@@ -127,14 +128,36 @@ def _resolve_openai_prompt_cache_key(
 _PROMPT_CACHE_KEY_SIG_CACHE: dict[Any, tuple[bool, bool]] = {}
 
 
+def _is_cacheable_callable(fn: Any) -> bool:
+    if isinstance(fn, functools.partial):
+        return False
+    if hasattr(fn, "__wrapped__"):
+        return False
+    fn_dict = getattr(fn, "__dict__", None)
+    if isinstance(fn_dict, dict) and "__signature__" in fn_dict:
+        return False
+    if getattr(type(fn), "__module__", "").startswith("unittest.mock"):
+        return False
+    return True
+
+
 def _inspect_prompt_cache_key_support(create_fn: Any) -> tuple[bool, bool]:
     """Return (supports_top_level, supports_extra_body) for a chat.completions.create callable."""
     if create_fn is None:
         return True, False
     cache_id: Any = None
     if inspect.ismethod(create_fn) and getattr(create_fn, "__self__", None) is not None:
-        cache_id = (type(create_fn.__self__), create_fn.__name__)
-    elif not inspect.isfunction(create_fn) and not inspect.isbuiltin(create_fn):
+        self_obj = create_fn.__self__
+        if (
+            not getattr(type(self_obj), "__module__", "").startswith("unittest.mock")
+            and not hasattr(create_fn, "__wrapped__")
+        ):
+            cache_id = (type(self_obj), create_fn.__name__)
+    elif (
+        not inspect.isfunction(create_fn)
+        and not inspect.isbuiltin(create_fn)
+        and _is_cacheable_callable(create_fn)
+    ):
         cache_id = type(create_fn)
     if cache_id is not None and cache_id in _PROMPT_CACHE_KEY_SIG_CACHE:
         return _PROMPT_CACHE_KEY_SIG_CACHE[cache_id]

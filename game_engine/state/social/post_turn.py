@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 import db
@@ -242,9 +243,7 @@ def _commit_overhear_beat(ctx: _SocialPostTurnContext) -> None:
                 w for w in re.findall(r"[^\W\d_]{4,}", str(ob.get("topic_summary") or "").lower(), flags=re.UNICODE)
                 if w not in _stop
             ]
-            if topic_words:
-                topic_ok = any(w in combined_nar for w in topic_words)
-            if not topic_ok:
+            if not topic_words or not any(w in combined_nar for w in topic_words):
                 return
         target_turn = int(
             outcome.get("_target_turn")

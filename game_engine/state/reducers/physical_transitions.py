@@ -6,10 +6,13 @@ Does not belong here: excitement meter calculations or climax/refractory handlin
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 from typing import Any, Mapping, Optional
 
 import db
 import game_engine
+
+log = logging.getLogger(__name__)
 from content import scenario_data
 from game_engine.prompts.turn_context import TurnExecutionContext
 from mechanics.characters.physical_state import (
@@ -83,6 +86,7 @@ class _PhysicalReductionContext:
     nodes_by_id: Optional[Mapping[str, Any]] = None
     stage_cover_dirty: bool = False
     meta_pose_actors: set[str] = field(default_factory=set)
+    meta_action_actors: set[str] = field(default_factory=set)
 
 
 def _extract_char_uid(entry, fallback_sess=None):
@@ -451,6 +455,7 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                         pctx.updated_phys["actors"][matched_actor]["posture"] = "Prone / Downed (Unconscious)"
                         pctx.updated_phys["actors"][matched_actor]["holding"] = "Dropped / Empty hands"
                         pctx.updated_phys["actors"][matched_actor]["stance"] = "Incapacitated"
+                        pctx.updated_phys["actors"][matched_actor].pop("current_action", None)
                     if pctx.is_combat and cur_hp > 0 and max_hp > 0 and cur_hp * 2 <= max_hp:
                         pctx.updated_phys["actors"][matched_actor]["is_bloodied"] = 1
                     elif max_hp > 0 and cur_hp >= max_hp:
@@ -468,6 +473,7 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                     pctx.updated_phys["actors"][matched_p]["posture"] = "Prone / Downed (Unconscious)"
                     pctx.updated_phys["actors"][matched_p]["holding"] = "Dropped / Empty hands"
                     pctx.updated_phys["actors"][matched_p]["stance"] = "Incapacitated"
+                    pctx.updated_phys["actors"][matched_p].pop("current_action", None)
                 if pctx.is_combat and c_hp > 0 and c_max_hp > 0 and c_hp * 2 <= c_max_hp:
                     pctx.updated_phys["actors"][matched_p]["is_bloodied"] = 1
                 elif c_max_hp > 0 and c_hp >= c_max_hp:
@@ -492,6 +498,7 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                 pctx.updated_phys["actors"][matched_dead]["posture"] = "Deceased / Motionless"
                 pctx.updated_phys["actors"][matched_dead]["holding"] = "Dropped / Empty hands"
                 pctx.updated_phys["actors"][matched_dead]["stance"] = "Dead"
+                pctx.updated_phys["actors"][matched_dead].pop("current_action", None)
 
     # 9. Handle explicit search/loot action
     is_looting = False
@@ -588,15 +595,8 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                             pctx.updated_phys["actors"][lead_key]["tether_partner"] = ""
 
 
-def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
+def _reconcile_intimacy_and_aftercare_choices(pctx: _PhysicalReductionContext) -> None:
     """Reconcile post-turn player choices and aftercare memories against updated physical state."""
-    for _exit_a in (pctx.actions or ()):
-        if not isinstance(_exit_a, dict):
-            continue
-        _exit_ri = _exit_a.get("resolved_intent") if isinstance(_exit_a.get("resolved_intent"), dict) else {}
-        _exit_sub = str(_exit_a.get("sub_intent") or _exit_ri.get("sub_intent") or "").strip().lower()
-        if _exit_sub in ("desire_room_exit", "combat_sim_exit"):
-            return
     # 12. Post-turn choice reconciliation against updated_phys
     try:
         _upd_ic_str = str(pctx.updated_phys.get("intimate_contact", ""))
@@ -910,8 +910,28 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         pctx.outcome["choices"] = _filtered
                     if "next_choices" in pctx.outcome:
                         pctx.outcome["next_choices"] = _filtered
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _rec_err:
+        log.warning("Failed reconciling post-turn intimacy/aftercare choices: %s", _rec_err)
 
-        # Universal post-turn physical continuity guard (runs across ALL stages S0-S6)
+
+def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
+    """Reconcile post-turn player choices and aftercare memories, always running the universal physical guard."""
+    _is_sandbox_exit = False
+    for _exit_a in (pctx.actions or ()):
+        if not isinstance(_exit_a, dict):
+            continue
+        _exit_ri = _exit_a.get("resolved_intent") if isinstance(_exit_a.get("resolved_intent"), dict) else {}
+        _exit_sub = str(_exit_a.get("sub_intent") or _exit_ri.get("sub_intent") or "").strip().lower()
+        if _exit_sub in ("desire_room_exit", "combat_sim_exit"):
+            _is_sandbox_exit = True
+            break
+    if not _is_sandbox_exit:
+        _reconcile_intimacy_and_aftercare_choices(pctx)
+
+    # Universal post-turn physical continuity guard (runs across ALL stages S0-S6, including sandbox exits)
+    try:
         from game_engine.choices_cleaner.physical_guard import filter_and_sanitize_physical_choices
 
         _live_choices = (
@@ -931,5 +951,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                 pctx.outcome["choices"] = _phys_guarded
             if "next_choices" in pctx.outcome:
                 pctx.outcome["next_choices"] = _phys_guarded
-    except Exception:
-        pass
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _guard_err:
+        log.warning("Failed running universal physical choice guard: %s", _guard_err)

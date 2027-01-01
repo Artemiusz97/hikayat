@@ -466,9 +466,9 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
             raw_name = str(npc.get("name", "")).strip()
             if not raw_name or _is_suspicious_entity_text(raw_name):
                 continue
-            if npc.get("is_summon"):
+            if npc.get("is_summon") or npc.get("is_patron_entity") or npc.get("is_astral_communion"):
                 proper_name = raw_name[:60]
-                role_val = str(npc.get("role") or "Construct")[:60]
+                role_val = str(npc.get("role") or ("Construct" if npc.get("is_summon") else "Entity"))[:60]
             elif namegen.is_generic_role_name(raw_name) or not namegen.is_valid_entity_name(raw_name):
                 _ensure_generic_lookup()
                 matched = fac_map.get(raw_name.lower())
@@ -538,7 +538,7 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                 "is_anomalous_entity", "is_anomalous", "anomalous", "is_disguised", "uncanny_presence",
                 "non_hostile_anomaly", "talkable", "pattern_observable", "dossier_revealed",
                 "activity_is_telltale", "telltale_revealed",
-                "is_patron_entity", "can_befriend", "can_add_contact", "can_recruit",
+                "is_patron_entity", "is_dwelling_patron", "can_befriend", "can_add_contact", "can_recruit",
                 "is_containment_chamber", "is_astral_communion", "astral_private",
                 "is_bound_to_player", "is_spurned",
             ):
@@ -623,7 +623,7 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                 "spotted_fact_key", "epistemic_tag",
                 "patron_id", "codex_id", "element", "synergy_stat", "appraisal_state", "title",
                 "exclusive_tier3_holder", "appraisal_quote", "rest_tell_prose",
-                "is_patron_entity", "can_befriend", "can_add_contact", "can_recruit",
+                "is_patron_entity", "is_dwelling_patron", "can_befriend", "can_add_contact", "can_recruit",
                 "is_containment_chamber", "is_astral_communion", "astral_private",
                 "is_bound_to_player", "bound_tier", "breach_stage", "is_spurned",
             ):

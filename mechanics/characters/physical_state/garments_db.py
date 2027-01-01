@@ -134,7 +134,7 @@ def _canonical_clothing_slot(slot_name: str) -> str:
 _GARMENT_NONE_RE = re.compile(r"\b(?:none|bra-?less|commando|freeball)\b|\bn/a\b", re.I)
 _GARMENT_REMOVED_RE = re.compile(
     r"\b(?:removed|stripped|dropped|bare|nude|taken?\s+off)\b"
-    r"|\boff\b(?!\s*(?:-|\s)\s*(?:shoulder|white|duty|hand|color|colour))",
+    r"|(?<![a-z0-9]-)\boff\b(?!\s*(?:-|\s)\s*(?:shoulder|white|duty|hand|color|colour))",
     re.I,
 )
 _GARMENT_DISPLACED_RE = re.compile(
@@ -311,35 +311,67 @@ _GENERIC_GARMENT_WORDS = frozenset({
 })
 
 
+_STATE_PREFIX_PARENS_RE = re.compile(
+    r"^(?:removed|stripped|disheveled|displaced|pulled aside|pulled down|unbuttoned|unhooked|off|worn|clothed|on|none)\s*\((.*)\)$",
+    re.IGNORECASE,
+)
+_TRAILING_PARENS_STATE_RE = re.compile(
+    r"\s*\((?:removed|stripped|disheveled|displaced|pulled aside|pulled down|unbuttoned|unhooked|off)\)$",
+    re.IGNORECASE,
+)
+_LEADING_STATE_TOKEN_RE = re.compile(
+    r"^(?:removed|stripped|disheveled|displaced|pulled aside|pulled down|unbuttoned|unhooked)\s*(?:[:/\-]\s*|\s+)",
+    re.IGNORECASE,
+)
+_LEADING_OFF_TOKEN_RE = re.compile(r"^off(?:\s*[:/]\s*|\s+)", re.IGNORECASE)
+_TRAILING_STATE_TOKEN_RE = re.compile(
+    r"(?:\s*[:/\-]\s*|\s+)(?:removed|stripped|disheveled|displaced|pulled aside|pulled down|unbuttoned|unhooked)$",
+    re.IGNORECASE,
+)
+_TRAILING_OFF_TOKEN_RE = re.compile(r"(?:\s*[:/]\s*|\s+-\s+|\s+)off$", re.IGNORECASE)
+_NA_TOKEN_RE = re.compile(r"(?<![a-z0-9])n/a(?![a-z0-9])", re.IGNORECASE)
+_CANON_EMPTY_GARMENT_RE = re.compile(
+    r"(?<![a-z0-9])(?:none|n/a|commando|bra-?less)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _strip_garment_state_affixes(text: str) -> str:
+    cand = str(text or "").strip()
+    if not cand:
+        return ""
+    for _ in range(2):
+        prev = cand
+        cand = _LEADING_STATE_TOKEN_RE.sub("", cand)
+        cand = _LEADING_OFF_TOKEN_RE.sub("", cand)
+        cand = _TRAILING_PARENS_STATE_RE.sub("", cand)
+        cand = _TRAILING_STATE_TOKEN_RE.sub("", cand)
+        cand = _TRAILING_OFF_TOKEN_RE.sub("", cand)
+        cand = cand.strip(" -:/")
+        if cand == prev:
+            break
+    return cand
+
+
 def _resolve_garment_display_name(raw_val: Any, slot: str, canonical_outfit: Optional[Dict[str, Any]] = None) -> str:
     cand = ""
     if isinstance(raw_val, dict):
         cand = str(raw_val.get("item_name") or raw_val.get("item") or raw_val.get("name") or "").strip()
     elif isinstance(raw_val, str):
         txt = raw_val.strip()
-        m = re.search(r"\((.*?)\)", txt)
-        if m:
-            cand = m.group(1).strip()
-        else:
-            cand = txt
-    # Strip trailing/leading state tokens
+        m = _STATE_PREFIX_PARENS_RE.match(txt)
+        cand = m.group(1).strip() if m else txt
+    stripped = _strip_garment_state_affixes(cand)
+    if stripped:
+        cand = stripped
     cand_low = cand.lower()
-    for tok in ("removed", "stripped", "disheveled", "displaced", "pulled aside", "pulled down", "unbuttoned", "unhooked", "off"):
-        if cand_low.endswith(tok) and len(cand_low) > len(tok):
-            trimmed = cand[:len(cand) - len(tok)].strip(" -:/()")
-            if trimmed:
-                cand = trimmed
-                cand_low = cand.lower()
-            break
     if not cand or cand_low in _GENERIC_GARMENT_WORDS:
         if isinstance(canonical_outfit, dict):
             cv = canonical_outfit.get(slot)
             if isinstance(cv, dict):
                 cv = cv.get("item_name") or cv.get("item") or cv.get("name") or ""
             cv_s = str(cv or "").strip()
-            if cv_s and cv_s.lower() not in _GENERIC_GARMENT_WORDS and not any(
-                t in cv_s.lower() for t in ("none", "n/a", "commando", "bra-less", "braless")
-            ):
+            if cv_s and cv_s.lower() not in _GENERIC_GARMENT_WORDS and not _CANON_EMPTY_GARMENT_RE.search(cv_s):
                 return cv_s
         return _DEFAULT_SLOT_FALLBACK_NAMES.get(slot, slot.replace("_", " ").title())
     return cand
@@ -387,7 +419,7 @@ def extract_tracked_garment_items(
             braless = True
             items.append({"slot": slot, "name": _DEFAULT_SLOT_FALLBACK_NAMES[slot], "state": "none"})
             continue
-        if "n/a" in raw_low:
+        if _NA_TOKEN_RE.search(raw_low):
             continue
         st = normalize_garment_state(raw.get("state", STATE_WORN) if isinstance(raw, dict) else raw)
         if st == STATE_NONE:
@@ -900,27 +932,23 @@ def _prepare_actor_physical_state_writes(
                 layer_depth = int(g_info.get("layer_depth", prev_g.get("layer_depth", SLOT_LAYER_DEPTHS.get(slot, 2))))
             else:
                 raw_str = str(g_info or "")
+                raw_strip = raw_str.strip()
                 st = normalize_garment_state(raw_str)
-                if st == STATE_NONE and raw_str.strip().lower().startswith("none ("):
-                    item_name = raw_str.strip()
+                if st == STATE_NONE and raw_strip.lower().startswith("none ("):
+                    item_name = raw_strip
                 else:
-                    m = re.search(r"\((.*?)\)", raw_str)
+                    m = _STATE_PREFIX_PARENS_RE.match(raw_strip)
                     item_name = m.group(1).strip() if m else ""
-                if not item_name:
-                    clean_low = raw_str.lower().strip()
-                    for token in ("removed", "stripped", "off", "disheveled", "unbuttoned", "displaced", "pulled aside", "pulled down", "unhooked"):
-                        if clean_low.endswith(token) and len(clean_low) > len(token):
-                            cand_nm = raw_str[:len(raw_str) - len(token)].strip(" -:/()")
-                            if cand_nm.lower() not in VALID_GARMENT_STATES:
-                                item_name = cand_nm
-                            break
-                        elif clean_low.startswith(token) and len(clean_low) > len(token):
-                            cand_nm = raw_str[len(token):].strip(" -:/()")
-                            if cand_nm.lower() not in VALID_GARMENT_STATES:
-                                item_name = cand_nm
-                            break
-                if not item_name and st == STATE_WORN and raw_str.lower().strip() not in (STATE_WORN, "clothed", "on"):
-                    item_name = raw_str.strip()
+                if not item_name and st != STATE_WORN:
+                    cand_nm = _strip_garment_state_affixes(raw_strip)
+                    if (
+                        cand_nm
+                        and cand_nm.lower() not in VALID_GARMENT_STATES
+                        and cand_nm.lower() not in _GENERIC_GARMENT_WORDS
+                    ):
+                        item_name = cand_nm
+                if not item_name and st == STATE_WORN and raw_strip.lower() not in (STATE_WORN, "clothed", "on"):
+                    item_name = raw_strip
                 if not item_name and st != STATE_NONE and prev_g.get("item_name"):
                     item_name = str(prev_g["item_name"])
                 layer_depth = int(prev_g.get("layer_depth", SLOT_LAYER_DEPTHS.get(slot, 2)))

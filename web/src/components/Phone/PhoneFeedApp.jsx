@@ -56,6 +56,30 @@ const formatFeedTag = (rawTag, t) => {
   if (key === 'combat_extraction') {
     return t('phone.feed.tag_combat_extraction', 'Extraction');
   }
+  if (key === '#rumors' || key === 'rumor' || key === 'rumors') {
+    return t('phone.feed.tag_rumor', 'Rumor');
+  }
+  if (key === '#campuslife' || key === 'campus_life') {
+    return t('phone.feed.tag_campus_life', 'Campus Life');
+  }
+  if (key === '#breakupwatch' || key === 'breakup_watch') {
+    return t('phone.feed.tag_breakup_watch', 'Breakup Watch');
+  }
+  if (key === '#birthdaytoast' || key === 'birthday_toast') {
+    return t('phone.feed.tag_birthday_toast', 'Birthday');
+  }
+  if (key === '#festivalsighting' || key === 'festival_sighting') {
+    return t('phone.feed.tag_festival_sighting', 'Festival');
+  }
+  if (key === '#snowedin' || key === 'snowed_in') {
+    return t('phone.feed.tag_snowed_in', 'Snowed In');
+  }
+  if (key === '#gossip' || key === 'gossip') {
+    return t('phone.feed.tag_gossip', 'Gossip');
+  }
+  if (key === '#scandal' || key === 'scandal') {
+    return t('phone.feed.tag_scandal', 'Scandal');
+  }
   return clean;
 };
 

@@ -257,12 +257,12 @@ async def get_factions(session_id: int, user_id: int | None = None, request: Req
             "membership": {"joined_faction_id": "", "faction_rank": 0, "faction_title": ""},
             "agent_dossier": {"is_anomalous_incursions": False},
         }
-    await verify_session_participant(request, session_id, user_id, session=raw_sess)
+    _, eff_uid = await verify_session_participant(request, session_id, user_id, session=raw_sess)
     needs_seed = await adb(_factions_need_seed_or_sync, session_id)
     if needs_seed:
         async with distributed_session_lock(session_id):
-            return await adb(_enrich_factions_list, session_id, user_id, allow_seed=True)
-    return await adb(_enrich_factions_list, session_id, user_id, allow_seed=False)
+            return await adb(_enrich_factions_list, session_id, eff_uid, allow_seed=True)
+    return await adb(_enrich_factions_list, session_id, eff_uid, allow_seed=False)
 
 
 @router.post("/api/factions/{session_id}/hq-action")

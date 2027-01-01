@@ -673,8 +673,8 @@ const StoryFeed = ({
                           : t('combat.stagger_label', 'Stagger');
                         return (
                           <div className="mt-1.5 pl-2 border-l-2 border-amber-400/75 space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                              <span className="font-bold text-amber-200 truncate">
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono">
+                              <span className="font-bold text-amber-200 min-w-0 break-words leading-snug">
                                 ⚠️ {t('combat.charging_skill', 'CHARGING')}:{' '}
                                 {skillLabel}
                               </span>

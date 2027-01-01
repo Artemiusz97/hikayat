@@ -251,12 +251,26 @@ def reconcile_choreography_coherence(
     p_entry = actors.get(player_key) if player_key in actors and isinstance(actors.get(player_key), dict) else None
     primary_key = partner_keys[0] if partner_keys else ""
     n_entry = actors.get(primary_key) if primary_key in actors and isinstance(actors.get(primary_key), dict) else None
+    primary_stage = partner_stages.get(primary_key.strip().lower(), "") if primary_key else ""
+    primary_is_s6_non_aftercare = bool(primary_stage == "S6" and act_norm != "aftercare")
 
     changed = False
     p_has_meta = bool(player_key and player_key.strip().lower() in meta_low)
     n_has_meta = bool(primary_key and primary_key.strip().lower() in meta_low)
 
-    if p_entry is not None and n_entry is not None:
+    if primary_is_s6_non_aftercare and n_entry is not None:
+        if not n_has_meta:
+            n_entry["posture"] = f"Resting close on {contact_surface}" if contact_surface else "Resting close"
+        n_entry["current_action"] = "Resting in aftercare"
+        changed = True
+        if p_entry is not None:
+            if not p_has_meta or not classify_posture_plane(str(p_entry.get("posture") or "")):
+                p_entry["posture"] = p_pos
+                changed = True
+            if _needs_action_fill(p_entry.get("current_action")):
+                p_entry["current_action"] = p_act
+                changed = True
+    elif p_entry is not None and n_entry is not None:
         p_plane = classify_posture_plane(str(p_entry.get("posture") or ""))
         n_plane = classify_posture_plane(str(n_entry.get("posture") or ""))
         allowed_pairs = _COMPATIBLE_PLANE_PAIRS.get(act_norm) or set()

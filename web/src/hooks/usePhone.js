@@ -130,6 +130,8 @@ export const usePhone = (sessionId, user) => {
   const ackKeySeqRef = useRef({});
   const activeSessionIdRef = useRef(sessionId);
   activeSessionIdRef.current = sessionId;
+  const phoneDataRef = useRef(null);
+  phoneDataRef.current = phoneData;
   const dmPaginationRef = useRef({});
   const gossipPaginationRef = useRef({
     hasMore: false,
@@ -933,13 +935,39 @@ export const usePhone = (sessionId, user) => {
     return data;
   };
 
-  const ackNotifications = useCallback(async ({ contactNpcId = null, markFeedRead = false, acks = null } = {}) => {
+  const ackNotifications = useCallback(async ({ contactNpcId = null, markFeedRead = false, acks = null, upToDmId = null, upToGossipId = null } = {}) => {
     if (!isValidSessionId(sessionId) || !user?.user_id) return null;
     if (!contactNpcId && !markFeedRead && (!acks || Object.keys(acks).length === 0)) return null;
     const reqSid = String(sessionId);
     const ackSeq = ++ackSeqRef.current;
     const normContactKey = contactNpcId ? normalizeNpcKey(contactNpcId) : '';
     const rawContactKey = contactNpcId ? String(contactNpcId).trim().toLowerCase() : '';
+    let resolvedDmCursor = 0;
+    if (contactNpcId) {
+      if (upToDmId != null && Number.isFinite(Number(upToDmId)) && Number(upToDmId) > 0) {
+        resolvedDmCursor = Math.floor(Number(upToDmId));
+      } else {
+        resolvedDmCursor = Math.max(0, Number(phoneDataRef.current?.latest_unread_dm_cursor || 0));
+        if (normalizeNpcKey(activeChatNpcRef.current) === normContactKey) {
+          for (const m of (chatMessagesRef.current || [])) {
+            const idNum = Number(m?.id);
+            if (Number.isFinite(idNum) && idNum > resolvedDmCursor) resolvedDmCursor = idNum;
+          }
+        }
+      }
+    }
+    let resolvedGossipCursor = 0;
+    if (markFeedRead) {
+      if (upToGossipId != null && Number.isFinite(Number(upToGossipId)) && Number(upToGossipId) > 0) {
+        resolvedGossipCursor = Math.floor(Number(upToGossipId));
+      } else {
+        resolvedGossipCursor = Math.max(0, Number(phoneDataRef.current?.latest_unread_gossip_cursor || 0));
+        for (const p of (gossipFeedRef.current || [])) {
+          const idNum = Number(p?.id);
+          if (Number.isFinite(idNum) && idNum > resolvedGossipCursor) resolvedGossipCursor = idNum;
+        }
+      }
+    }
     const ackEntries = acks && typeof acks === 'object' ? Object.keys(acks) : [];
     const touchedTokens = [];
     if (normContactKey) touchedTokens.push(`dm:${normContactKey}`);
@@ -985,7 +1013,9 @@ export const usePhone = (sessionId, user) => {
         body: JSON.stringify({
           user_id: user.user_id,
           ...(contactNpcId ? { contact_npc_id: contactNpcId } : {}),
+          ...(resolvedDmCursor > 0 ? { up_to_dm_id: resolvedDmCursor } : {}),
           ...(markFeedRead ? { mark_feed_read: true } : {}),
+          ...(resolvedGossipCursor > 0 ? { up_to_gossip_id: resolvedGossipCursor } : {}),
           ...(acks ? { acks } : {}),
         }),
       });

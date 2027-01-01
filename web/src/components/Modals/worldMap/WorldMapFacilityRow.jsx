@@ -7,6 +7,7 @@ import {
   getQuestBadgeMeta,
 } from './useWorldMapModel';
 import WorldMapIconTooltip, { getAtlasIconMeta } from './WorldMapIconTooltip';
+import { formatLocalizedTravelTag } from './travelTag';
 
 const NPC_POPOVER_NAME_CAP = 8;
 const ROOM_ONLY_INTERIOR_ICONS = new Set(['unit', 'alcove', 'discreet', 'private']);
@@ -203,10 +204,11 @@ const WorldMapFacilityRow = ({
         ? 'border-l-2 border-fantasy-accent/55'
         : '';
 
-  const travelLabel = !isHere && place?.travel_tag
+  const localizedTravelTag = !isHere ? formatLocalizedTravelTag(place?.travel_tag, t) : '';
+  const travelLabel = localizedTravelTag
     ? t('atlas.travel_with_tag', {
-        tag: place.travel_tag,
-        defaultValue: `Travel · ${place.travel_tag}`,
+        tag: localizedTravelTag,
+        defaultValue: `Travel · ${localizedTravelTag}`,
       })
     : t('atlas.travel', 'Travel');
 

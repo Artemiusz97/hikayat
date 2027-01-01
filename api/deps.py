@@ -11,7 +11,7 @@ import logging
 from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
 from fastapi import HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator
 
 import db
 from db import adb
@@ -1832,6 +1832,8 @@ class PhoneNotificationAckRequest(BaseModel):
     contact_npc_id: Optional[str] = None
     mark_feed_read: bool = False
     acks: Optional[dict[str, str]] = None
+    up_to_dm_id: Optional[StrictInt] = Field(default=None, gt=0)
+    up_to_gossip_id: Optional[StrictInt] = Field(default=None, gt=0)
 
 
 class PhoneGiftRequest(BaseModel):

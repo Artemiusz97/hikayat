@@ -9,6 +9,7 @@ import WorldMapBreadcrumbs from './worldMap/WorldMapBreadcrumbs';
 import WorldMapFacilityRow from './worldMap/WorldMapFacilityRow';
 import WorldMapIconTooltip, { getAtlasIconMeta } from './worldMap/WorldMapIconTooltip';
 import WorldMapRoomTree from './worldMap/WorldMapRoomTree';
+import { formatLocalizedTravelTag } from './worldMap/travelTag';
 
 const WorldMapModal = ({
   isOpen,
@@ -126,7 +127,7 @@ const WorldMapModal = ({
           {!activeZoneObj.is_current && (
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               <span className="text-[11px] font-mono text-fantasy-accent bg-fantasy-accent/10 px-2 py-0.5 rounded-lg border border-fantasy-accent/30">
-                🧭 {activeZoneObj.travel_tag || t('atlas.cross_region_travel', 'Cross-Region Travel')}
+                🧭 {formatLocalizedTravelTag(activeZoneObj.travel_tag, t) || t('atlas.cross_region_travel', 'Cross-Region Travel')}
               </span>
               {Number(activeZoneObj.weather_delay_minutes || 0) > 0 && (
                 <span
@@ -201,12 +202,15 @@ const WorldMapModal = ({
             }`}
           >
             <span>
-              {activeHeaderEntity?.travel_tag
-                ? t('atlas.travel_with_tag', {
-                    tag: activeHeaderEntity.travel_tag,
-                    defaultValue: `Travel · ${activeHeaderEntity.travel_tag}`,
-                  })
-                : t('atlas.travel', 'Travel')}
+              {(() => {
+                const localizedTag = formatLocalizedTravelTag(activeHeaderEntity?.travel_tag, t);
+                return localizedTag
+                  ? t('atlas.travel_with_tag', {
+                      tag: localizedTag,
+                      defaultValue: `Travel · ${localizedTag}`,
+                    })
+                  : t('atlas.travel', 'Travel');
+              })()}
             </span>
             <ArrowRight size={13} aria-hidden="true" />
           </button>

@@ -1118,7 +1118,8 @@ def _post_remap_phone_notification_ack_signatures(load_ctx: dict[str, Any]) -> N
                 remapped.append(tok_s)
                 continue
             mapped = commitment_id_map.get(old_id)
-            remapped.append(str(mapped if mapped is not None else old_id))
+            if mapped is not None:
+                remapped.append(str(mapped))
         if remapped:
             conn.execute(
                 "UPDATE phone_notification_acks SET ack_signature = ? WHERE session_id = ? AND notif_key = ?",

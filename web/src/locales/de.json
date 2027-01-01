@@ -2590,7 +2590,15 @@
       "tag_report_card": "Zeugnis",
       "tag_snow_closure": "Schließung",
       "tag_verified_lead": "Verifizierte Spur",
-      "verified_lead": "Verifizierte Spur"
+      "verified_lead": "Verifizierte Spur",
+      "tag_rumor": "Gerücht",
+      "tag_campus_life": "Campusleben",
+      "tag_breakup_watch": "Trennungsnews",
+      "tag_birthday_toast": "Geburtstag",
+      "tag_festival_sighting": "Festival",
+      "tag_snowed_in": "Eingeschneit",
+      "tag_gossip": "Klatsch",
+      "tag_scandal": "Skandal"
     },
     "peers": {
       "search_placeholder": "Name oder @Handle suchen...",
@@ -3152,7 +3160,12 @@
     "expand_room": "{{name}} erweitern",
     "collapse_room": "{{name}} einklappen",
     "legend_patron_label": "Entitäts-Zuflucht",
-    "legend_patron_desc": "Isolierte Schwelle oder Eindämmungskammer eines Entitäts-Patrons."
+    "legend_patron_desc": "Isolierte Schwelle oder Eindämmungskammer eines Entitäts-Patrons.",
+    "eta_walk": "{{duration}} zu Fuß",
+    "eta_transit": "{{duration}} Transit",
+    "eta_trek": "{{duration}} Fußmarsch",
+    "eta_transit_prefix": "Transit • {{eta}}",
+    "instant_local": "Direkt vor Ort"
   },
   "merchant": {
     "title_fallback": "Händler-Emporium",

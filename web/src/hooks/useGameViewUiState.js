@@ -174,6 +174,7 @@ export function useGameViewUiState({
                 String(c.npc_id ?? '').trim().toLowerCase() === needle)
           ));
       if (isDesktop && hud.zenFocus) {
+        restoreDockedPhoneOnZenExitRef.current = false;
         setHudField('zenFocus', false);
       }
       setActiveUtilityTab(isPersonalContact ? 'contacts' : 'codex');
@@ -227,6 +228,7 @@ export function useGameViewUiState({
   const openWorldMap = useCallback(
     (targetLoc) => {
       if (isDesktop && hud.zenFocus) {
+        restoreDockedPhoneOnZenExitRef.current = false;
         setHudField('zenFocus', false);
       }
       setWorldMapTargetLocation(typeof targetLoc === 'string' ? targetLoc : null);
@@ -245,6 +247,7 @@ export function useGameViewUiState({
 
   const handleToggleWorldMapDrawer = useCallback(() => {
     if (isDesktop && hud.zenFocus) {
+      restoreDockedPhoneOnZenExitRef.current = false;
       setHudField('zenFocus', false);
       setWorldMapTargetLocation(null);
       setHudField('leftPanel', 'map');
@@ -257,6 +260,7 @@ export function useGameViewUiState({
   const openUtilityTabFromShortcut = useCallback(
     (tabId, { toggleIfActive = false } = {}) => {
       if (isDesktop && hud.zenFocus) {
+        restoreDockedPhoneOnZenExitRef.current = false;
         setHudField('zenFocus', false);
         setActiveUtilityTab(tabId);
         setMobileSheet(null);
@@ -276,6 +280,7 @@ export function useGameViewUiState({
 
   useEffect(() => {
     if (inCombat && phoneModalOpen) {
+      restoreDockedPhoneOnZenExitRef.current = false;
       setPhoneModalOpen(false);
     }
   }, [inCombat, phoneModalOpen]);
@@ -283,8 +288,9 @@ export function useGameViewUiState({
   const handleToggleZenFocus = useCallback(() => {
     if (!hud.zenFocus) {
       setInspectedSceneNpc(null);
-      if (phoneModalOpen && phonePrefs?.docked) {
-        restoreDockedPhoneOnZenExitRef.current = true;
+      const shouldRestoreDocked = Boolean(phoneModalOpen && phonePrefs?.docked);
+      restoreDockedPhoneOnZenExitRef.current = shouldRestoreDocked;
+      if (shouldRestoreDocked) {
         setPhoneModalOpen(false);
       }
       setHudField('zenFocus', true);
@@ -310,6 +316,7 @@ export function useGameViewUiState({
   const handleOpenPhoneFresh = useCallback(
     (isSmartphoneAvailable) => {
       if (!isSmartphoneAvailable || inCombat) return;
+      restoreDockedPhoneOnZenExitRef.current = false;
       if (isZenDesktop) {
         setPreservePhoneAppOnOpen(false);
         setPhoneActiveApp('home');

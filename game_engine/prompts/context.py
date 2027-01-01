@@ -1444,7 +1444,6 @@ def _character_sheet_text(
         try:
             from content.scenario_data import is_non_combat_scenario
             from mechanics.attributes import evaluate_attribute_passives
-            from mechanics.combat.attributes import compute_effective_special_modifiers
 
             _eq_for_cap = [it for it in inventory_list if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))]
             _uid_cap = char.get("user_id")
@@ -1452,12 +1451,13 @@ def _character_sheet_text(
             if _uid_cap:
                 _inv_cap_val = db.get_character_inventory_capacity(int(_uid_cap), char=char, session_id=int(_sid_cap) if _sid_cap else None)
             else:
-                _sm_cap = compute_effective_special_modifiers(char, _eq_for_cap)
-                _eff_str_cap = max(1, int(str_val) + int((_sm_cap.get("gear_deltas") or {}).get("STR", 0) or 0))
+                _base_str_cap = max(1, int(str_val))
+                _bag_bonus_cap, _non_bag_bonus_cap = db.extract_equipped_carry_bonuses(_eq_for_cap)
+                _gear_carry_cap = min(12, _bag_bonus_cap + _non_bag_bonus_cap)
                 _is_nc_cap = is_non_combat_scenario(str(char.get("scenario") or ""))
-                _ap_cap = evaluate_attribute_passives({"STR": _eff_str_cap}, {"STR": max(1, int(str_val))}, actor_role="player", is_non_combat=_is_nc_cap)
+                _ap_cap = evaluate_attribute_passives({"STR": _base_str_cap}, {"STR": _base_str_cap}, actor_role="player", is_non_combat=_is_nc_cap)
                 _bp_carry = int((_ap_cap["non_combat_mods" if _is_nc_cap else "combat_mods"]).get("carry_slots_bonus", 0) or 0)
-                _inv_cap_val = inventory_capacity(_eff_str_cap, bonus_slots=_bp_carry)
+                _inv_cap_val = inventory_capacity(_base_str_cap, bonus_slots=_gear_carry_cap + _bp_carry)
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:

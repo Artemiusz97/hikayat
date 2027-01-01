@@ -1486,7 +1486,7 @@ def _had_physical_intimate_turn(
     *,
     conn: Any = None,
 ) -> bool:
-    if isinstance(outcome, dict) and outcome.get("_intimate_event_recorded"):
+    if isinstance(outcome, dict) and outcome.get("_physical_intimate_event_recorded"):
         return True
     try:
         def _check(c: Any) -> bool:

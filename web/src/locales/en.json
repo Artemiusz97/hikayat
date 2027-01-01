@@ -2590,7 +2590,15 @@
       "tag_report_card": "Grades",
       "tag_snow_closure": "Closure",
       "tag_verified_lead": "Verified Lead",
-      "verified_lead": "Verified Lead"
+      "verified_lead": "Verified Lead",
+      "tag_rumor": "Rumor",
+      "tag_campus_life": "Campus Life",
+      "tag_breakup_watch": "Breakup Watch",
+      "tag_birthday_toast": "Birthday",
+      "tag_festival_sighting": "Festival",
+      "tag_snowed_in": "Snowed In",
+      "tag_gossip": "Gossip",
+      "tag_scandal": "Scandal"
     },
     "peers": {
       "search_placeholder": "Search name or @handle...",
@@ -3152,7 +3160,12 @@
     "expand_room": "Expand {{name}}",
     "collapse_room": "Collapse {{name}}",
     "legend_patron_label": "Entity Dwelling",
-    "legend_patron_desc": "Isolated threshold or containment chamber housing an Entity Patron."
+    "legend_patron_desc": "Isolated threshold or containment chamber housing an Entity Patron.",
+    "eta_walk": "{{duration}} walk",
+    "eta_transit": "{{duration}} transit",
+    "eta_trek": "{{duration}} trek",
+    "eta_transit_prefix": "Transit • {{eta}}",
+    "instant_local": "Instant Local"
   },
   "merchant": {
     "title_fallback": "Merchant Emporium",

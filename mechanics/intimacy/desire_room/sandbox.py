@@ -412,8 +412,14 @@ def _sync_stage_actors_to_physical_state(
     )
 
     old_flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {}
-    new_flow = default_intimacy_flow()
+    _base_flow = default_intimacy_flow()
+    new_flow = copy.deepcopy(_base_flow)
     new_flow.update(copy.deepcopy(old_flow))
+    for _stage_clr_k in ("current_want", "pending_want", "last_act", "scene_position", "contact_surface"):
+        if _stage_clr_k in _base_flow:
+            new_flow[_stage_clr_k] = copy.deepcopy(_base_flow[_stage_clr_k])
+        else:
+            new_flow.pop(_stage_clr_k, None)
     new_flow["stage"] = stage_code
     new_flow["stage_key"] = spec["stage_key"]
     new_flow["romantic_heat"] = spec["romantic_heat"]
@@ -421,6 +427,8 @@ def _sync_stage_actors_to_physical_state(
     new_flow["round_number"] = max(1, int(old_flow.get("round_number") or 1))
     new_flow["partner_stages"] = {pn.strip().lower(): stage_code for pn in partner_names}
     phys["intimacy_flow"] = new_flow
+    phys.pop("scene_position", None)
+    phys.pop("contact_surface", None)
 
     partner_label = ", ".join(partner_names) if partner_names else "your partner"
     if spec["contact_tpl"] is None:
@@ -440,6 +448,7 @@ def _sync_stage_actors_to_physical_state(
     exc["partner_demanded"] = False
     exc["unsatisfied_partner"] = ""
     exc["unsatisfied_partners"] = []
+    exc.pop("last_act", None)
 
     is_fem_player = is_female_gender(p_gender)
     player_s6_status = spec.get("status_female", "Aftershocks") if is_fem_player else spec.get("status_male", "Climaxed (Spent)")
@@ -553,14 +562,14 @@ def _sync_stage_actors_to_physical_state(
             if pc and int(pc.get("id") or 0) == cid:
                 continue
             ch_row = c.execute(
-                "SELECT gender, status_effects_json FROM characters WHERE id = ?",
+                "SELECT gender, status_effects FROM characters WHERE id = ?",
                 (cid,),
             ).fetchone()
             if not ch_row:
                 continue
             ch_effs = []
             try:
-                raw_e = json.loads(ch_row["status_effects_json"] or "[]")
+                raw_e = json.loads(ch_row["status_effects"] or "[]")
                 if isinstance(raw_e, list):
                     ch_effs = [
                         e for e in raw_e if not str(e).lower().startswith(("refractory recovery", "satisfied"))
@@ -574,7 +583,7 @@ def _sync_stage_actors_to_physical_state(
             )
             ch_effs.append(ch_badge)
             c.execute(
-                "UPDATE characters SET status_effects_json = ? WHERE id = ?",
+                "UPDATE characters SET status_effects = ? WHERE id = ?",
                 (json.dumps(ch_effs, default=str), cid),
             )
     else:
@@ -1076,13 +1085,23 @@ def tune_desire_room_partner(
                 _spec_po = INTIMATE_PREFERENCE_CATALOG[pid]
                 if st == "like":
                     if _spec_po.is_kink:
-                        ip_cur["signature_kink"] = pid
+                        if not ip_cur.get("signature_kink"):
+                            ip_cur["signature_kink"] = pid
+                        elif ip_cur["signature_kink"] != pid:
+                            likes.append(pid)
                     else:
                         likes.append(pid)
                 elif st == "dislike":
                     dislikes.append(pid)
                 if st in ("neutral", "dislike") and ip_cur.get("signature_kink") == pid:
                     ip_cur["signature_kink"] = ""
+                    _other_kink = next(
+                        (x for x in likes if x in INTIMATE_PREFERENCE_CATALOG and INTIMATE_PREFERENCE_CATALOG[x].is_kink),
+                        "",
+                    )
+                    if _other_kink:
+                        ip_cur["signature_kink"] = _other_kink
+                        likes = [x for x in likes if x != _other_kink]
             ip_cur["likes"] = likes
             ip_cur["dislikes"] = dislikes
             ip_cur["hard_limits"] = []

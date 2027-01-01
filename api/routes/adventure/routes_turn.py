@@ -437,75 +437,89 @@ async def execute_action(req: ActionRequest, request: Request = None):
     elif _req_sim_intent == COMBAT_SIM_INTENT and _req_sim_sub == "combat_sim_restore":
         if not _in_sim_route_now:
             raise HTTPException(status_code=400, detail="Combat Simulator restore is only available inside the simulation room.")
-        async with distributed_session_lock(req.session_id):
-            def _instant_sim_restore_tx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
-                with db.UnitOfWork() as _rst_conn:
-                    live_s = db.get_session(req.session_id)
-                    if not live_s:
-                        raise LookupError("Session not found")
-                    if not is_session_in_combat_sim(live_s):
-                        raise ValueError("Not currently inside the Combat Simulation Room.")
-                    active_e = [
-                        e for e in (live_s.get("nearby_enemies") or [])
-                        if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
-                    ]
-                    if active_e:
-                        raise ValueError("Finish the current simulation bout before using the Vitals Reset Pod.")
-                    restore_combat_sim_vitals(req.session_id, conn=_rst_conn)
-                    _sim_lang = str(live_s.get("narration_language") or live_s.get("language") or "en")
-                    _restore_lbl = get_combat_sim_text("restore_label", _sim_lang)
-                    _restore_notice = get_combat_sim_text("restore_notice", _sim_lang)
-                    _room_nm = str(live_s.get("scene_title") or get_combat_sim_text("room_name", _sim_lang))
-                    _hist = list(live_s.get("history") or [])
-                    _hist.append(
-                        {
-                            "type": "action",
-                            "label": _restore_lbl,
-                            "stat": "FREE",
-                            "tier": "free",
-                            "tier_label": "FREE",
-                            "outcome_narrative": _restore_notice,
-                            "next_narrative": "",
-                            "scene_title": _room_nm,
-                            "location": COMBAT_SIM_ROOM_NAME,
-                            "is_combat_sim": True,
-                        }
-                    )
-                    _console_choices = build_combat_sim_console_choices(_sim_lang)
-                    db.save_session_scene(
-                        req.session_id,
-                        _room_nm,
-                        str(live_s.get("narrative") or ""),
-                        _console_choices,
-                        _hist,
-                        nearby_enemies=[],
-                        combat_threat_ledger={},
-                        combat_boss_telegraph={},
-                    )
-                    return dict(db.get_session(req.session_id) or live_s), _console_choices
 
-            try:
-                _rst_sess, _ = await adb(_instant_sim_restore_tx)
-            except LookupError as exc:
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            invalidate_examine_cache(req.session_id)
-            _enriched_rst = await adb(
-                enrich_session_for_client,
-                _rst_sess,
-                eff_actor_uid,
-                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
-            )
-            await manager.broadcast(
-                req.session_id,
-                {"type": "NEW_SCENE", "session": serializable_action(_enriched_rst)},
-            )
-            return {
-                "status": "resolved",
-                "instant_restore": True,
-                "session": serializable_action(_enriched_rst),
-            }
+        async def _exec_sim_restore(idem_handle=None):
+            async with distributed_session_lock(req.session_id):
+                if _get_active_in_flight_turn(req.session_id) is not None:
+                    raise HTTPException(status_code=409, detail="A turn is already in progress for this session.")
+
+                def _instant_sim_restore_tx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                    with db.UnitOfWork() as _rst_conn:
+                        live_s = db.get_session(req.session_id)
+                        if not live_s:
+                            raise LookupError("Session not found")
+                        if live_s.get("status") != "active":
+                            raise ValueError("Session is not active")
+                        if not is_session_in_combat_sim(live_s):
+                            raise ValueError("Not currently inside the Combat Simulation Room.")
+                        active_e = [
+                            e for e in (live_s.get("nearby_enemies") or [])
+                            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+                        ]
+                        if active_e:
+                            raise ValueError("Finish the current simulation bout before using the Vitals Reset Pod.")
+                        restore_combat_sim_vitals(req.session_id, conn=_rst_conn)
+                        _sim_lang = str(live_s.get("narration_language") or live_s.get("language") or "en")
+                        _restore_lbl = get_combat_sim_text("restore_label", _sim_lang)
+                        _restore_notice = get_combat_sim_text("restore_notice", _sim_lang)
+                        _room_nm = str(live_s.get("scene_title") or get_combat_sim_text("room_name", _sim_lang))
+                        _hist = list(live_s.get("history") or [])
+                        _hist.append(
+                            {
+                                "type": "action",
+                                "label": _restore_lbl,
+                                "stat": "FREE",
+                                "tier": "free",
+                                "tier_label": "FREE",
+                                "outcome_narrative": _restore_notice,
+                                "next_narrative": "",
+                                "scene_title": _room_nm,
+                                "location": COMBAT_SIM_ROOM_NAME,
+                                "is_combat_sim": True,
+                            }
+                        )
+                        _console_choices = build_combat_sim_console_choices(_sim_lang)
+                        db.save_session_scene(
+                            req.session_id,
+                            _room_nm,
+                            str(live_s.get("narrative") or ""),
+                            _console_choices,
+                            _hist,
+                            nearby_enemies=[],
+                            combat_threat_ledger={},
+                            combat_boss_telegraph={},
+                        )
+                        return dict(db.get_session(req.session_id) or live_s), _console_choices
+
+                try:
+                    _rst_sess, _ = await adb(_instant_sim_restore_tx)
+                except LookupError as exc:
+                    raise HTTPException(status_code=404, detail=str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                invalidate_examine_cache(req.session_id)
+                _enriched_rst = await adb(
+                    enrich_session_for_client,
+                    _rst_sess,
+                    eff_actor_uid,
+                    **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+                )
+                await manager.broadcast(
+                    req.session_id,
+                    {"type": "NEW_SCENE", "session": serializable_action(_enriched_rst)},
+                )
+                return {
+                    "status": "resolved",
+                    "instant_restore": True,
+                    "session": serializable_action(_enriched_rst),
+                }
+
+        return await run_idempotent_mutation(
+            request,
+            canonical_uid,
+            "/api/adventure/action",
+            _exec_sim_restore,
+        )
     elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_enter":
         await verify_debug_access(request)
         _rst_char = await adb(db.get_character, eff_actor_uid, session_id=req.session_id)
@@ -523,82 +537,96 @@ async def execute_action(req: ActionRequest, request: Request = None):
     elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_reset_stamina":
         if not _in_desire_route_now:
             raise HTTPException(status_code=400, detail="Room of Desires stamina reset is only available inside the Room of Desires.")
-        async with distributed_session_lock(req.session_id):
-            def _instant_desire_reset_tx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
-                with db.UnitOfWork() as _des_conn:
-                    live_s = db.get_session(req.session_id)
-                    if not live_s:
-                        raise LookupError("Session not found")
-                    if not is_session_in_desire_room(live_s):
-                        raise ValueError("Not currently inside the Room of Desires.")
-                    d_state = get_desire_room_state(req.session_id, session=live_s, conn=_des_conn)
-                    if str((d_state or {}).get("phase") or "").strip().lower() != "active":
-                        raise ValueError("Reset Stamina is only available after partners have spawned.")
-                    fresh_phys = reset_desire_room_stamina(req.session_id, conn=_des_conn)
-                    fresh_live_s = dict(db.get_session(req.session_id) or live_s)
-                    _des_lang = str(fresh_live_s.get("narration_language") or fresh_live_s.get("language") or "en")
-                    _reset_lbl = get_desire_room_text("reset_stamina", _des_lang)
-                    _reset_notice = get_desire_room_text("reset_stamina_notice", _des_lang)
-                    _disp_loc = resolve_desire_room_display_name(
-                        str((d_state or {}).get("theme") or "normal"),
-                        player_gender=str((d_state or {}).get("player_gender") or "male"),
-                        language=_des_lang,
-                        node_id=str(fresh_live_s.get("current_node_id") or ""),
-                    )
-                    _room_nm = str(fresh_live_s.get("scene_title") or _disp_loc)
-                    _hist = list(fresh_live_s.get("history") or [])
-                    _hist.append(
-                        {
-                            "type": "action",
-                            "label": _reset_lbl,
-                            "stat": "FREE",
-                            "tier": "free",
-                            "tier_label": "FREE",
-                            "outcome_narrative": _reset_notice,
-                            "next_narrative": "",
-                            "scene_title": _room_nm,
-                            "location": _disp_loc,
-                            "is_desire_room": True,
-                        }
-                    )
-                    _next_choices = build_desire_room_stage_choices(
-                        req.session_id,
-                        session=fresh_live_s,
-                        physical_state=fresh_phys,
-                        language=_des_lang,
-                        conn=_des_conn,
-                    )
-                    db.save_session_scene(
-                        req.session_id,
-                        _room_nm,
-                        str(fresh_live_s.get("narrative") or ""),
-                        _next_choices,
-                        _hist,
-                    )
-                    return dict(db.get_session(req.session_id) or fresh_live_s), _next_choices
 
-            try:
-                _des_sess, _ = await adb(_instant_desire_reset_tx)
-            except LookupError as exc:
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            invalidate_examine_cache(req.session_id)
-            _enriched_des = await adb(
-                enrich_session_for_client,
-                _des_sess,
-                eff_actor_uid,
-                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
-            )
-            await manager.broadcast(
-                req.session_id,
-                {"type": "NEW_SCENE", "session": serializable_action(_enriched_des)},
-            )
-            return {
-                "status": "resolved",
-                "instant_restore": True,
-                "session": serializable_action(_enriched_des),
-            }
+        async def _exec_desire_reset(idem_handle=None):
+            async with distributed_session_lock(req.session_id):
+                if _get_active_in_flight_turn(req.session_id) is not None:
+                    raise HTTPException(status_code=409, detail="A turn is already in progress for this session.")
+
+                def _instant_desire_reset_tx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                    with db.UnitOfWork() as _des_conn:
+                        live_s = db.get_session(req.session_id)
+                        if not live_s:
+                            raise LookupError("Session not found")
+                        if live_s.get("status") != "active":
+                            raise ValueError("Session is not active")
+                        if not is_session_in_desire_room(live_s):
+                            raise ValueError("Not currently inside the Room of Desires.")
+                        d_state = get_desire_room_state(req.session_id, session=live_s, conn=_des_conn)
+                        if str((d_state or {}).get("phase") or "").strip().lower() != "active":
+                            raise ValueError("Reset Stamina is only available after partners have spawned.")
+                        fresh_phys = reset_desire_room_stamina(req.session_id, conn=_des_conn)
+                        fresh_live_s = dict(db.get_session(req.session_id) or live_s)
+                        _des_lang = str(fresh_live_s.get("narration_language") or fresh_live_s.get("language") or "en")
+                        _reset_lbl = get_desire_room_text("reset_stamina", _des_lang)
+                        _reset_notice = get_desire_room_text("reset_stamina_notice", _des_lang)
+                        _disp_loc = resolve_desire_room_display_name(
+                            str((d_state or {}).get("theme") or "normal"),
+                            player_gender=str((d_state or {}).get("player_gender") or "male"),
+                            language=_des_lang,
+                            node_id=str(fresh_live_s.get("current_node_id") or ""),
+                        )
+                        _room_nm = str(fresh_live_s.get("scene_title") or _disp_loc)
+                        _hist = list(fresh_live_s.get("history") or [])
+                        _hist.append(
+                            {
+                                "type": "action",
+                                "label": _reset_lbl,
+                                "stat": "FREE",
+                                "tier": "free",
+                                "tier_label": "FREE",
+                                "outcome_narrative": _reset_notice,
+                                "next_narrative": "",
+                                "scene_title": _room_nm,
+                                "location": _disp_loc,
+                                "is_desire_room": True,
+                            }
+                        )
+                        _next_choices = build_desire_room_stage_choices(
+                            req.session_id,
+                            session=fresh_live_s,
+                            physical_state=fresh_phys,
+                            language=_des_lang,
+                            conn=_des_conn,
+                        )
+                        db.save_session_scene(
+                            req.session_id,
+                            _room_nm,
+                            str(fresh_live_s.get("narrative") or ""),
+                            _next_choices,
+                            _hist,
+                        )
+                        return dict(db.get_session(req.session_id) or fresh_live_s), _next_choices
+
+                try:
+                    _des_sess, _ = await adb(_instant_desire_reset_tx)
+                except LookupError as exc:
+                    raise HTTPException(status_code=404, detail=str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                invalidate_examine_cache(req.session_id)
+                _enriched_des = await adb(
+                    enrich_session_for_client,
+                    _des_sess,
+                    eff_actor_uid,
+                    **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+                )
+                await manager.broadcast(
+                    req.session_id,
+                    {"type": "NEW_SCENE", "session": serializable_action(_enriched_des)},
+                )
+                return {
+                    "status": "resolved",
+                    "instant_restore": True,
+                    "session": serializable_action(_enriched_des),
+                }
+
+        return await run_idempotent_mutation(
+            request,
+            canonical_uid,
+            "/api/adventure/action",
+            _exec_desire_reset,
+        )
     elif _in_desire_route_now and (
         _req_sim_intent == "fast_travel"
         or (

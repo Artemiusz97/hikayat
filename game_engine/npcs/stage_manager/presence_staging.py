@@ -1247,13 +1247,13 @@ def _stage_patron_dwelling_and_astral_presence(sctx: _PreTurnStageContext) -> No
 
         # Idempotent backfill for existing campaigns: run inline only when persist_db=True,
         # otherwise stage for apply_outcome's atomic UnitOfWork so live preparation stays read-only.
-        if not sctx.session.get("_patron_dwellings_synced_v1"):
+        if not sctx.session.get("_patron_dwellings_synced_v2"):
             if sctx.persist_db:
                 try:
                     db.ensure_session_patron_dwellings_seeded(sctx.sess_id, sctx.scen_key)
                     db.refresh_stale_folklore_contract_schedules(sctx.sess_id)
-                    sctx.session["_patron_dwellings_synced_v1"] = True
-                    db.update_session(sctx.sess_id, extra={"_patron_dwellings_synced_v1": True})
+                    sctx.session["_patron_dwellings_synced_v2"] = True
+                    db.update_session(sctx.sess_id, extra={"_patron_dwellings_synced_v2": True})
                 except (NameError, UnboundLocalError, ImportError):
                     raise
                 except Exception as exc:

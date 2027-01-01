@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronRight, CloudRain, Compass, Crosshair, MapPin, Navigation, Search, X } from 'lucide-react';
 import { formatMarkerObjective, getQuestBadgeMeta } from './useWorldMapModel';
+import { formatLocalizedTravelTag } from './travelTag';
 
 const WorldMapZoneList = ({
   useTwoColumnDrawer,
@@ -159,10 +160,10 @@ const WorldMapZoneList = ({
                         <span className="px-1.5 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold leading-none">
                           {t('atlas.here', 'Here')}
                         </span>
-                      ) : z.travel_tag ? (
+                      ) : formatLocalizedTravelTag(z.travel_tag, t) ? (
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <span className="text-gray-300 font-mono leading-snug">
-                            ⏱ {z.travel_tag}
+                            ⏱ {formatLocalizedTravelTag(z.travel_tag, t)}
                           </span>
                           {Number(z.weather_delay_minutes || 0) > 0 && (
                             <span
@@ -311,10 +312,10 @@ const WorldMapZoneList = ({
                     <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold">
                       {t('atlas.here', 'Here')}
                     </span>
-                  ) : qd.travel_tag && qd.travel_tag !== 'Here' ? (
+                  ) : formatLocalizedTravelTag(qd.travel_tag, t) ? (
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       <span className="text-xs font-mono text-gray-300">
-                        ⏱ {qd.travel_tag}
+                        ⏱ {formatLocalizedTravelTag(qd.travel_tag, t)}
                       </span>
                       {Number(qd.weather_delay_minutes || 0) > 0 && (
                         <span

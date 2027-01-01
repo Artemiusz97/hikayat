@@ -26,6 +26,7 @@ from .shops_repo import (
 from .properties import (
     _set_facility_unlock_state,
     atomic_purchase_property,
+    extract_equipped_carry_bonuses,
     get_character_inventory_capacity,
     get_player_properties,
     get_primary_property,
@@ -127,6 +128,7 @@ __all__ = [
     "delete_session_shops_for_node",
     "delete_world_edges_by_node_type",
     "discover_world_event",
+    "extract_equipped_carry_bonuses",
     "find_contacts_by_identity_candidates",
     "find_shortest_graph_path_minutes",
     "fix_dangling_session_node_after_collapse",

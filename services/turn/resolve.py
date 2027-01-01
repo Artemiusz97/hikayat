@@ -1774,87 +1774,88 @@ async def _resolve_action_inner(
 
         # ── Phase A: Post-turn gameplay hooks & read-heavy choice/merchant updates ──
         if isinstance(outcome, dict):
-            try:
-                from mechanics.world.events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
-                _completed_qids = set()
-                for _qu in (outcome.get("quest_updates") or []):
-                    if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
-                        _qid = str(_qu["quest_id"])
-                        _completed_qids.add(_qid)
-                        on_quest_or_bounty_completed(
-                            session_id,
-                            _qid,
-                            quest_type=str(_qu.get("quest_type") or "bounty"),
-                            is_story_quest=bool(_qu.get("is_story_quest")),
-                        )
-                for _rn in (outcome.get("_quest_reward_notices") or []):
-                    if isinstance(_rn, dict) and _rn.get("claimed") and _rn.get("quest_id"):
-                        _qid = str(_rn["quest_id"])
-                        if _qid not in _completed_qids:
+            if not _is_sim_turn_res and not _is_des_turn_res:
+                try:
+                    from mechanics.world.events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
+                    _completed_qids = set()
+                    for _qu in (outcome.get("quest_updates") or []):
+                        if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
+                            _qid = str(_qu["quest_id"])
                             _completed_qids.add(_qid)
                             on_quest_or_bounty_completed(
                                 session_id,
                                 _qid,
-                                quest_type=str(_rn.get("quest_type") or "bounty"),
-                                is_story_quest=bool(_rn.get("is_story_quest")),
+                                quest_type=str(_qu.get("quest_type") or "bounty"),
+                                is_story_quest=bool(_qu.get("is_story_quest")),
                             )
+                    for _rn in (outcome.get("_quest_reward_notices") or []):
+                        if isinstance(_rn, dict) and _rn.get("claimed") and _rn.get("quest_id"):
+                            _qid = str(_rn["quest_id"])
+                            if _qid not in _completed_qids:
+                                _completed_qids.add(_qid)
+                                on_quest_or_bounty_completed(
+                                    session_id,
+                                    _qid,
+                                    quest_type=str(_rn.get("quest_type") or "bounty"),
+                                    is_story_quest=bool(_rn.get("is_story_quest")),
+                                )
 
-                _fk_scen_key = str((session or {}).get("scenario") or "fantasy")
-                _is_fk_scen = bool(
-                    scenario_data.is_anomalous_incursions_scenario(_fk_scen_key)
-                    or scenario_data.is_anomalous_high_school_scenario(_fk_scen_key)
-                    or "urban_anomalies" in _fk_scen_key.lower()
-                )
-                for _ru in (outcome.get("relationship_updates") or []):
-                    if isinstance(_ru, dict) and _ru.get("name"):
-                        _trk = str(_ru.get("track") or "").strip().lower()
-                        _new_sc = int(_ru.get("new_score") if _ru.get("new_score") is not None else (_ru.get("score") or 0))
-                        if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
-                            handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
-                        if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
-                            from mechanics.characters.rosters.folklore_roster import (
-                                befriend_folklore_villager,
-                                get_folklore_villager_spec,
-                                shift_kitsune_form,
-                            )
-                            _fk_spec = get_folklore_villager_spec(
-                                session_id,
-                                str(_ru["name"]),
-                                session=session,
-                                persist_db=False,
-                            )
-                            if _fk_spec:
-                                befriend_folklore_villager(
+                    _fk_scen_key = str((session or {}).get("scenario") or "fantasy")
+                    _is_fk_scen = bool(
+                        scenario_data.is_anomalous_incursions_scenario(_fk_scen_key)
+                        or scenario_data.is_anomalous_high_school_scenario(_fk_scen_key)
+                        or "urban_anomalies" in _fk_scen_key.lower()
+                    )
+                    for _ru in (outcome.get("relationship_updates") or []):
+                        if isinstance(_ru, dict) and _ru.get("name"):
+                            _trk = str(_ru.get("track") or "").strip().lower()
+                            _new_sc = int(_ru.get("new_score") if _ru.get("new_score") is not None else (_ru.get("score") or 0))
+                            if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
+                                handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
+                            if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
+                                from mechanics.characters.rosters.folklore_roster import (
+                                    befriend_folklore_villager,
+                                    get_folklore_villager_spec,
+                                    shift_kitsune_form,
+                                )
+                                _fk_spec = get_folklore_villager_spec(
                                     session_id,
                                     str(_ru["name"]),
-                                    turn_number=target_turn,
+                                    session=session,
+                                    persist_db=False,
                                 )
-                                if (
-                                    _new_sc >= 45
-                                    and str(_fk_spec.get("folklore_village") or "") == "kitsune"
-                                    and str(_fk_spec.get("race") or "") == "kitsune:myobu_fox"
-                                ):
-                                    shift_kitsune_form(
+                                if _fk_spec:
+                                    befriend_folklore_villager(
                                         session_id,
                                         str(_ru["name"]),
-                                        "kitsune:humanoid",
                                         turn_number=target_turn,
-                                        shift_reason="bond_affinity",
                                     )
-            except Exception as _we_post_err:
-                log.warning("World event post-turn hooks failed (non-fatal): %s", _we_post_err)
+                                    if (
+                                        _new_sc >= 45
+                                        and str(_fk_spec.get("folklore_village") or "") == "kitsune"
+                                        and str(_fk_spec.get("race") or "") == "kitsune:myobu_fox"
+                                    ):
+                                        shift_kitsune_form(
+                                            session_id,
+                                            str(_ru["name"]),
+                                            "kitsune:humanoid",
+                                            turn_number=target_turn,
+                                            shift_reason="bond_affinity",
+                                        )
+                except Exception as _we_post_err:
+                    log.warning("World event post-turn hooks failed (non-fatal): %s", _we_post_err)
 
-            # Campaign Epilogue Choice, Zero-Plot-Armor NPC Fallout, Combat & Partner-Verified Intimate Hooks
-            try:
-                game_engine.resolve_post_turn_dossier_hooks(
-                    session_id,
-                    session,
-                    outcome,
-                    actions,
-                    user_id,
-                )
-            except Exception as _qd_post_err:
-                log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
+                # Campaign Epilogue Choice, Zero-Plot-Armor NPC Fallout, Combat & Partner-Verified Intimate Hooks
+                try:
+                    game_engine.resolve_post_turn_dossier_hooks(
+                        session_id,
+                        session,
+                        outcome,
+                        actions,
+                        user_id,
+                    )
+                except Exception as _qd_post_err:
+                    log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
 
             if not _is_sim_turn_res and not _is_des_turn_res:
                 _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
@@ -2552,28 +2553,6 @@ async def _resolve_action_inner(
                 _phys_tables_changed = True
                 outcome["_combat_wear_persisted"] = True
 
-        try:
-            _sps_kwargs: Dict[str, Any] = {}
-            if not _phys_tables_changed and _callable_accepts_kwarg(
-                db.snapshot_session_physical_state_for_turn, "preloaded_states"
-            ):
-                _sps_kwargs["preloaded_states"] = _pre_phys_states
-                _sps_kwargs["preloaded_garments"] = _pre_phys_garments
-            if _ps_room_meta_json is not None and _callable_accepts_kwarg(
-                db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
-            ):
-                _sps_kwargs["preloaded_room_meta_json"] = _ps_room_meta_json
-            db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
-            db.snapshot_session_social_state_for_turn(session_id, target_turn)
-            db.snapshot_session_shops_for_turn(session_id, target_turn)
-            _scs_kwargs: Dict[str, Any] = {"overwrite": True}
-            if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
-                _scs_kwargs["preloaded_contracts"] = _pre_contracts
-                _scs_kwargs["preloaded_grudges"] = _pre_grudges
-            db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
-        except Exception as _ps_post_err:
-            log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
-
         xp_l_gained = 0
         lvls_l_gained: List[int] = []
         xp_by_u: Dict[Any, int] = {}
@@ -2776,7 +2755,9 @@ async def _resolve_action_inner(
             else:
                 outcome.pop("_hybrid_choices_built", None)
 
+        _sandbox_exit_restored = False
         if _is_sim_exit_res and _is_in_sim_res(session):
+            _sandbox_exit_restored = True
             _pre_exit_sim_names: list[str] = []
             for _sim_e_src in (
                 (session.get("nearby_enemies") or ()) if isinstance(session, dict) else (),
@@ -2860,6 +2841,7 @@ async def _resolve_action_inner(
             xp_by_u = {}
             levels_by_u = {}
         elif _is_des_exit_res and _is_in_desire_res(session):
+            _sandbox_exit_restored = True
             from mechanics.intimacy.desire_room import get_desire_room_state as _get_des_st_exit
 
             _pre_exit_des_st = _get_des_st_exit(session_id, session=session, conn=uow_conn)
@@ -3029,6 +3011,31 @@ async def _resolve_action_inner(
                             n_char["_base_max_mp"] = _nc_new_max_mp
         else:
             n_char = db.get_character(user_id, session_id=session_id)
+
+        try:
+            _sps_kwargs: Dict[str, Any] = {}
+            if not _sandbox_exit_restored:
+                if not _phys_tables_changed and _callable_accepts_kwarg(
+                    db.snapshot_session_physical_state_for_turn, "preloaded_states"
+                ):
+                    _sps_kwargs["preloaded_states"] = _pre_phys_states
+                    _sps_kwargs["preloaded_garments"] = _pre_phys_garments
+                if _ps_room_meta_json is not None and _callable_accepts_kwarg(
+                    db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
+                ):
+                    _sps_kwargs["preloaded_room_meta_json"] = _ps_room_meta_json
+            db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
+            db.snapshot_session_social_state_for_turn(session_id, target_turn)
+            db.snapshot_session_shops_for_turn(session_id, target_turn)
+            _scs_kwargs: Dict[str, Any] = {"overwrite": True}
+            if not _sandbox_exit_restored and _callable_accepts_kwarg(
+                db.save_contract_turn_snapshot, "preloaded_contracts"
+            ):
+                _scs_kwargs["preloaded_contracts"] = _pre_contracts
+                _scs_kwargs["preloaded_grudges"] = _pre_grudges
+            db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
+        except Exception as _ps_post_err:
+            log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
 
         _pending_birthday_gifts = (
             outcome.pop("_pending_birthday_gifts", None)
@@ -3491,6 +3498,7 @@ async def _resolve_action_inner(
             "dialogue_partners": outcome.get("dialogue_partners", []),
             "cast_state": outcome.get("_staged_cast_state") or (f_sess or {}).get("cast_state"),
             "intimate_update": outcome.get("intimate_update"),
+            "combat_report": copy.deepcopy(combat_report) if isinstance(combat_report, dict) else None,
             "_physical_state": outcome.get("_physical_state"),
             "_refractory_recovered_notice": outcome.get("_refractory_recovered_notice"),
             "event_pity_counter": float((f_sess or {}).get("event_pity_counter") or 0.0),
@@ -4281,6 +4289,7 @@ async def retry_narration(
         new_outcome = await run_narration_pass(session, snapshot, attempt=attempt, stream_callback=stream_callback)
     if isinstance(snapshot, dict):
         snapshot.pop("anatomy_correction_directive", None)
+        snapshot.pop("stationary_location_correction_directive", None)
     if isinstance(new_outcome, dict):
         new_outcome.pop("cast_events", None)
 
@@ -4511,6 +4520,7 @@ async def retry_narration(
     )
 
     action = snapshot.get("actions", [{}])[0]
+    _retry_applied = snapshot.get("applied") if isinstance(snapshot.get("applied"), dict) else {}
     return TurnResponse(
         success=True,
         session=saved_retry_session,
@@ -4526,8 +4536,16 @@ async def retry_narration(
         cleaned_choices=cleaned_choices,
         season_arrival_toast=None,
         combat_report=(
-            saved_retry_session.get("latest_combat_report")
-            if isinstance(saved_retry_session, dict) and isinstance(saved_retry_session.get("latest_combat_report"), dict)
-            else None
+            _retry_applied["combat_report"]
+            if "combat_report" in _retry_applied and isinstance(_retry_applied["combat_report"], dict)
+            else (
+                None
+                if "combat_report" in _retry_applied
+                else (
+                    saved_retry_session.get("latest_combat_report")
+                    if isinstance(saved_retry_session, dict) and isinstance(saved_retry_session.get("latest_combat_report"), dict)
+                    else None
+                )
+            )
         ),
     )

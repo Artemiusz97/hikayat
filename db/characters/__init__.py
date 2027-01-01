@@ -206,6 +206,7 @@ __all__ = [
     "mark_pact_zero_minute_step_used",
     "prune_abandoned_guests",
     "record_pact_resonance_and_charges",
+    "refresh_stale_folklore_contract_schedules",
     "remove_item",
     "remove_item_by_name",
     "remove_status_effect",

@@ -2778,11 +2778,16 @@ def _merge_node_state_flags(
     *,
     force_space_role: str | None = None,
     force_privacy: str | None = None,
+    existing_row: dict[str, Any] | None = None,
 ) -> bool:
-    row = c.execute(
-        "SELECT state_json, space_role, privacy_level FROM world_nodes WHERE session_id = ? AND node_id = ? LIMIT 1",
-        (sid, node_id),
-    ).fetchone()
+    row = (
+        existing_row
+        if existing_row is not None
+        else c.execute(
+            "SELECT state_json, space_role, privacy_level FROM world_nodes WHERE session_id = ? AND node_id = ? LIMIT 1",
+            (sid, node_id),
+        ).fetchone()
+    )
     if not row:
         return False
     try:
@@ -2799,15 +2804,22 @@ def _merge_node_state_flags(
     sets: list[str] = []
     params: list[Any] = []
     if changed:
+        new_st_json = json.dumps(st)
         sets.append("state_json = ?")
-        params.append(json.dumps(st))
+        params.append(new_st_json)
+        if existing_row is not None:
+            existing_row["state_json"] = new_st_json
     if force_space_role and str(row["space_role"] or "").strip().lower() != force_space_role:
         sets.append("space_role = ?")
         params.append(force_space_role)
+        if existing_row is not None:
+            existing_row["space_role"] = force_space_role
         changed = True
     if force_privacy and str(row["privacy_level"] or "").strip().lower() != force_privacy:
         sets.append("privacy_level = ?")
         params.append(force_privacy)
+        if existing_row is not None:
+            existing_row["privacy_level"] = force_privacy
         changed = True
     if sets:
         params.extend([sid, node_id])
@@ -2848,7 +2860,7 @@ def ensure_session_patron_dwellings_seeded(
     def _run(c: sqlite3.Connection) -> dict[str, int]:
         nonlocal chambers_added, dwellings_tagged, intake_added
         rows = c.execute(
-            "SELECT node_id, parent_id, category, access_tier, curfew_start_min, curfew_end_min FROM world_nodes WHERE session_id = ?",
+            "SELECT node_id, parent_id, category, access_tier, curfew_start_min, curfew_end_min, state_json, space_role, privacy_level FROM world_nodes WHERE session_id = ?",
             (sid,),
         ).fetchall()
         nodes_by_id = {str(r["node_id"]): dict(r) for r in rows if r["node_id"]}
@@ -2866,29 +2878,37 @@ def ensure_session_patron_dwellings_seeded(
                 pass
             wid = str(wing["node_id"])
             wpid = str(wing["parent_node_id"])
-            if wpid not in nodes_by_id or wid in nodes_by_id:
+            if wpid not in nodes_by_id:
                 continue
-            w_state = {
-                "space_role": wing.get("space_role", "wing"),
-                "privacy_level": wing.get("privacy_level", "private"),
-                "venue_profile": "none",
-                "is_intake_vault_wing": True,
-                "is_enclosed": 1,
-                "props": list(wing.get("props") or []),
-            }
-            c.execute(
-                """INSERT OR IGNORE INTO world_nodes
-                   (session_id, node_id, parent_id, name, node_type, category, privacy_level,
-                    is_enclosed, is_transit_hub, access_tier, atmosphere, is_dynamic, state_json,
-                    created_at, space_role, created_turn)
-                   VALUES (?, ?, ?, ?, 'ROOM', ?, ?, 1, 0, 'open', ?, 0, ?, ?, 'wing', 0)""",
-                (
-                    sid, wid, wpid, wing["name"], wing.get("category", "restricted_facility"),
-                    wing.get("privacy_level", "private"),
-                    "Quiet warded intake corridor reserved for bonded anomaly containment.",
-                    json.dumps(w_state), now,
-                ),
-            )
+            if wid not in nodes_by_id:
+                w_state = {
+                    "space_role": wing.get("space_role", "wing"),
+                    "privacy_level": wing.get("privacy_level", "private"),
+                    "venue_profile": "none",
+                    "is_intake_vault_wing": True,
+                    "is_enclosed": 1,
+                    "props": list(wing.get("props") or []),
+                }
+                w_state_json = json.dumps(w_state)
+                c.execute(
+                    """INSERT OR IGNORE INTO world_nodes
+                       (session_id, node_id, parent_id, name, node_type, category, privacy_level,
+                        is_enclosed, is_transit_hub, access_tier, atmosphere, is_dynamic, state_json,
+                        created_at, space_role, created_turn)
+                       VALUES (?, ?, ?, ?, 'ROOM', ?, ?, 1, 0, 'open', ?, 0, ?, ?, 'wing', 0)""",
+                    (
+                        sid, wid, wpid, wing["name"], wing.get("category", "restricted_facility"),
+                        wing.get("privacy_level", "private"),
+                        "Quiet warded intake corridor reserved for bonded anomaly containment.",
+                        w_state_json, now,
+                    ),
+                )
+                nodes_by_id[wid] = {
+                    "node_id": wid, "parent_id": wpid, "category": wing.get("category", "restricted_facility"),
+                    "access_tier": "open", "curfew_start_min": None, "curfew_end_min": None,
+                    "state_json": w_state_json, "space_role": "wing", "privacy_level": wing.get("privacy_level", "private"),
+                }
+                intake_added += 1
             c.execute(
                 """INSERT OR IGNORE INTO world_edges
                    (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
@@ -2901,11 +2921,6 @@ def ensure_session_patron_dwellings_seeded(
                    VALUES (?, ?, ?, 1, 'door', 1, 'blocked', 0)""",
                 (sid, wid, wpid),
             )
-            nodes_by_id[wid] = {
-                "node_id": wid, "parent_id": wpid, "category": wing.get("category", "restricted_facility"),
-                "access_tier": "open", "curfew_start_min": None, "curfew_end_min": None,
-            }
-            intake_added += 1
 
         # 2. Mark vault parent nodes as container wings (`space_role="wing"`) so chambers nest cleanly
         for vp_id in VAULT_PARENT_NODE_IDS:
@@ -2913,6 +2928,7 @@ def ensure_session_patron_dwellings_seeded(
                 _merge_node_state_flags(
                     c, sid, vp_id, {"space_role": "wing", "venue_profile": "none"},
                     force_space_role="wing",
+                    existing_row=nodes_by_id[vp_id],
                 )
 
         # 3. Dedicated isolated containment chamber per Patron
@@ -2941,6 +2957,7 @@ def ensure_session_patron_dwellings_seeded(
                 "props": list(spec.get("props") or []),
             }
             if cid not in nodes_by_id:
+                ch_state_json = json.dumps(ch_state)
                 c.execute(
                     """INSERT OR IGNORE INTO world_nodes
                        (session_id, node_id, parent_id, name, node_type, category, privacy_level,
@@ -2954,25 +2971,14 @@ def ensure_session_patron_dwellings_seeded(
                         parent_row.get("curfew_start_min"),
                         parent_row.get("curfew_end_min"),
                         "Soundproofed containment chamber humming faintly behind ward-etched glass.",
-                        json.dumps(ch_state), now,
+                        ch_state_json, now,
                     ),
-                )
-                c.execute(
-                    """INSERT OR IGNORE INTO world_edges
-                       (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
-                       VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
-                    (sid, pid, cid),
-                )
-                c.execute(
-                    """INSERT OR IGNORE INTO world_edges
-                       (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
-                       VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
-                    (sid, cid, pid),
                 )
                 nodes_by_id[cid] = {
                     "node_id": cid, "parent_id": pid,
                     "category": parent_row.get("category") or "restricted_facility",
                     "access_tier": p_access,
+                    "state_json": ch_state_json, "space_role": "room", "privacy_level": "private",
                 }
                 chambers_added += 1
             else:
@@ -2990,8 +2996,21 @@ def ensure_session_patron_dwellings_seeded(
                         "has_sightline": 0,
                     },
                     force_privacy="private",
+                    existing_row=nodes_by_id[cid],
                 ):
                     dwellings_tagged += 1
+            c.execute(
+                """INSERT OR IGNORE INTO world_edges
+                   (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
+                   VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
+                (sid, pid, cid),
+            )
+            c.execute(
+                """INSERT OR IGNORE INTO world_edges
+                   (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
+                   VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
+                (sid, cid, pid),
+            )
 
         # 4. Tag existing isolated wild / campus mystery / folklore dwelling rooms
         for w_nid, w_meta in WILD_DWELLING_ASSIGNMENTS.items():
@@ -3006,6 +3025,7 @@ def ensure_session_patron_dwellings_seeded(
                     "sound_transmission": "blocked",
                 },
                 force_privacy="private",
+                existing_row=nodes_by_id[w_nid],
             ):
                 dwellings_tagged += 1
 
@@ -3065,37 +3085,36 @@ def ensure_contained_specimen_chamber_node(
             "SELECT 1 FROM world_nodes WHERE session_id = ? AND node_id = ? LIMIT 1",
             (sid, chamber_id),
         ).fetchone()
-        if existing:
-            return chamber_id
-        spec_label = f"Containment Chamber — Specimen {slug[:4].upper()}"
-        st = {
-            "is_patron_dwelling": True,
-            "no_ambient_npcs": True,
-            "is_containment_chamber": True,
-            "patron_id": pid,
-            "contained_specimen_id": raw_seed,
-            "faction_gate": str(faction_archetype_key or ""),
-            "venue_profile": "none",
-            "privacy_level": "private",
-            "is_enclosed": 1,
-            "sound_transmission": "blocked",
-            "has_sightline": 0,
-            "props": ["Warded Containment Glass", "Specimen Stabilization Pedestal", "Salt Boundary Ring"],
-        }
-        c.execute(
-            """INSERT OR IGNORE INTO world_nodes
-               (session_id, node_id, parent_id, name, node_type, category, privacy_level,
-                is_enclosed, is_transit_hub, access_tier, atmosphere, is_dynamic, state_json,
-                created_at, space_role, created_turn)
-               VALUES (?, ?, ?, ?, 'ROOM', ?, 'private', 1, 0, ?, ?, 1, ?, ?, 'room', ?)""",
-            (
-                sid, chamber_id, eff_parent, spec_label,
-                str(parent_row["category"] or "restricted_facility"),
-                str(parent_row["access_tier"] or "open"),
-                "Sealed containment cell housing a captured sapient anomaly.",
-                json.dumps(st), time.time(), max(0, int(turn_number or 0)),
-            ),
-        )
+        if not existing:
+            spec_label = f"Containment Chamber — Specimen {slug[:4].upper()}"
+            st = {
+                "is_patron_dwelling": True,
+                "no_ambient_npcs": True,
+                "is_containment_chamber": True,
+                "patron_id": pid,
+                "contained_specimen_id": raw_seed,
+                "faction_gate": str(faction_archetype_key or ""),
+                "venue_profile": "none",
+                "privacy_level": "private",
+                "is_enclosed": 1,
+                "sound_transmission": "blocked",
+                "has_sightline": 0,
+                "props": ["Warded Containment Glass", "Specimen Stabilization Pedestal", "Salt Boundary Ring"],
+            }
+            c.execute(
+                """INSERT OR IGNORE INTO world_nodes
+                   (session_id, node_id, parent_id, name, node_type, category, privacy_level,
+                    is_enclosed, is_transit_hub, access_tier, atmosphere, is_dynamic, state_json,
+                    created_at, space_role, created_turn)
+                   VALUES (?, ?, ?, ?, 'ROOM', ?, 'private', 1, 0, ?, ?, 1, ?, ?, 'room', ?)""",
+                (
+                    sid, chamber_id, eff_parent, spec_label,
+                    str(parent_row["category"] or "restricted_facility"),
+                    str(parent_row["access_tier"] or "open"),
+                    "Sealed containment cell housing a captured sapient anomaly.",
+                    json.dumps(st), time.time(), max(0, int(turn_number or 0)),
+                ),
+            )
         c.execute(
             """INSERT OR IGNORE INTO world_edges
                (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)

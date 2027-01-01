@@ -59,7 +59,7 @@ from ...deps import (
     ensure_realm_comms_available,
     manager,
 )
-from ...security import check_llm_rate_limit, verify_session_participant
+from ...security import check_llm_rate_limit, resolve_debug_reveal_all, verify_session_participant
 from .common import (
     CancelCommitmentRequest,
     _enrich_commitments_for_ui,
@@ -187,7 +187,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
             if not uc_copy.get("debug_revealed"):
                 if not phone_fow_loaded:
                     phone_fow_loaded = True
-                    ph_dbg = bool((ph_set or {}).get("debug_reveal_all_info", 0))
+                    ph_dbg = await resolve_debug_reveal_all(request, ph_set)
                     ph_cid = int(char_id or 0)
                     phone_fow_ctx = (
                         None
@@ -298,7 +298,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     spirit_relay_static_active = await adb(is_spirit_relay_static_active, session_id)
     spirit_relay_static_note = await adb(get_spirit_relay_static_note, session_id, ph_lang) if spirit_relay_static_active else ""
 
-    def _read_phone_notif_state() -> tuple[dict[str, int], int, dict[str, str], int, int]:
+    def _read_phone_notif_state() -> tuple[dict[str, int], int, dict[str, str], int, int, list[dict]]:
         with db.ReadUnitOfWork():
             return (
                 db.get_unread_dm_counts(session_id),
@@ -306,6 +306,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                 db.get_phone_notification_acks(session_id),
                 db.get_latest_unread_gossip_cursor(session_id),
                 db.get_latest_unread_dm_cursor(session_id),
+                db.get_recent_incoming_phone_messages(session_id, 10),
             )
 
     (
@@ -314,9 +315,8 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
         notification_acks,
         latest_unread_gossip_cursor,
         latest_unread_dm_cursor,
+        recent_dms_raw,
     ) = await adb(_read_phone_notif_state)
-
-    recent_dms_raw = await adb(db.get_recent_incoming_phone_messages, session_id, 10)
     seen_synth_ids = {
         str(ch.get("npc_id") or "").strip().lower().replace(" ", "_")
         for ch in synthetic_channels
@@ -671,7 +671,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
                     phone_fow_loaded = True
                     ph_uid = int(canonical_id or 0)
                     ph_set = await adb(db.get_settings, ph_uid) if ph_uid else {}
-                    ph_dbg = bool((ph_set or {}).get("debug_reveal_all_info", 0))
+                    ph_dbg = await resolve_debug_reveal_all(request, ph_set)
                     ph_cid = int(char_id or 0)
                     phone_fow_ctx = (
                         None
@@ -1066,9 +1066,9 @@ async def ack_phone_notifications(
     def _apply_acks() -> tuple[dict[str, int], int, dict[str, str], int, int]:
         with db.UnitOfWork():
             if req.contact_npc_id:
-                db.mark_phone_messages_read(session_id, req.contact_npc_id)
+                db.mark_phone_messages_read(session_id, req.contact_npc_id, max_id=req.up_to_dm_id)
             if req.mark_feed_read:
-                db.mark_gossip_feed_read(session_id)
+                db.mark_gossip_feed_read(session_id, max_id=req.up_to_gossip_id)
             if isinstance(req.acks, dict):
                 for raw_key, raw_sig in list(req.acks.items())[:24]:
                     key = str(raw_key or "").strip()
@@ -1087,13 +1087,14 @@ async def ack_phone_notifications(
                 db.get_latest_unread_dm_cursor(session_id),
             )
 
-    (
-        unread_dm_counts,
-        unread_gossip_count,
-        notification_acks,
-        latest_unread_gossip_cursor,
-        latest_unread_dm_cursor,
-    ) = await adb(_apply_acks)
+    async with distributed_session_lock(session_id):
+        (
+            unread_dm_counts,
+            unread_gossip_count,
+            notification_acks,
+            latest_unread_gossip_cursor,
+            latest_unread_dm_cursor,
+        ) = await adb(_apply_acks)
     return {
         "success": True,
         "unread_dm_counts": unread_dm_counts,

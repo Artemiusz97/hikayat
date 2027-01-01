@@ -2590,7 +2590,15 @@
       "tag_report_card": "成绩",
       "tag_snow_closure": "停课",
       "tag_verified_lead": "已核实线索",
-      "verified_lead": "已核实线索"
+      "verified_lead": "已核实线索",
+      "tag_rumor": "传闻",
+      "tag_campus_life": "校园日常",
+      "tag_breakup_watch": "分手风波",
+      "tag_birthday_toast": "生日祝福",
+      "tag_festival_sighting": "节日见闻",
+      "tag_snowed_in": "大雪封路",
+      "tag_gossip": "八卦",
+      "tag_scandal": "丑闻"
     },
     "peers": {
       "search_placeholder": "搜索姓名或 @账号...",
@@ -3152,7 +3160,12 @@
     "expand_room": "展开 {{name}}",
     "collapse_room": "收起 {{name}}",
     "legend_patron_label": "契约栖居所",
-    "legend_patron_desc": "独立隔绝的契约存在栖居地或收容室。"
+    "legend_patron_desc": "独立隔绝的契约存在栖居地或收容室。",
+    "eta_walk": "步行 {{duration}}",
+    "eta_transit": "通行 {{duration}}",
+    "eta_trek": "跋涉 {{duration}}",
+    "eta_transit_prefix": "中转 • {{eta}}",
+    "instant_local": "本地直达"
   },
   "merchant": {
     "title_fallback": "商人集市",

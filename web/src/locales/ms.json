@@ -2590,7 +2590,15 @@
       "tag_report_card": "Gred",
       "tag_snow_closure": "Penutupan",
       "tag_verified_lead": "Petunjuk Disahkan",
-      "verified_lead": "Petunjuk Disahkan"
+      "verified_lead": "Petunjuk Disahkan",
+      "tag_rumor": "Khabar Angin",
+      "tag_campus_life": "Kehidupan Kampus",
+      "tag_breakup_watch": "Berita Perpisahan",
+      "tag_birthday_toast": "Hari Lahir",
+      "tag_festival_sighting": "Festival",
+      "tag_snowed_in": "Terkandas Salji",
+      "tag_gossip": "Gosip",
+      "tag_scandal": "Skandal"
     },
     "peers": {
       "search_placeholder": "Cari nama atau @pemegang...",
@@ -3152,7 +3160,12 @@
     "expand_room": "Kembangkan {{name}}",
     "collapse_room": "Runtuhkan {{name}}",
     "legend_patron_label": "Kediaman Entiti",
-    "legend_patron_desc": "Ambang terpencil atau kamar kurungan yang menempatkan Penaung Entiti."
+    "legend_patron_desc": "Ambang terpencil atau kamar kurungan yang menempatkan Penaung Entiti.",
+    "eta_walk": "{{duration}} jalan kaki",
+    "eta_transit": "{{duration}} transit",
+    "eta_trek": "{{duration}} kembara",
+    "eta_transit_prefix": "Transit • {{eta}}",
+    "instant_local": "Setempat Segera"
   },
   "merchant": {
     "title_fallback": "Emporium Saudagar",
