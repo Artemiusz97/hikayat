@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 # Weekly rotating auction lots (filtered by scenario tags so NSFW patrons never enter SFW runs).
@@ -591,7 +592,7 @@ def evaluate_patron_tithe_venue(
     curr_nid = str(session.get("current_node_id") or "").strip()
     pid = str((patron or {}).get("patron_id") or "").strip()
     own_nids = set(str(x).strip() for x in (dwelling_node_ids or ()) if x)
-    if pid and not own_nids:
+    if pid:
         own_nids.update(get_primary_dwelling_node_ids_for_patron(pid))
     at_own_dwelling = bool(curr_nid and curr_nid in own_nids)
 
@@ -618,7 +619,11 @@ def evaluate_patron_tithe_venue(
         }
 
     tokens = group_cfg.get("tokens") or ()
-    matched = any(tok in loc_corpus for tok in tokens)
+    matched = any(
+        bool(re.search(rf"(?<![a-z0-9]){re.escape(str(tok).lower())}(?![a-z0-9])", loc_corpus))
+        for tok in tokens
+        if tok
+    )
     return {
         "eligible": matched,
         "venue_group": group_key,

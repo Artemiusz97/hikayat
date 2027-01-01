@@ -55,6 +55,7 @@ const CodexFactionModal = ({
   session,
   agentDossier,
   factionBusy,
+  companionFeedback = null,
   onFactionOp,
   calibId,
   calibCost,
@@ -228,6 +229,19 @@ const CodexFactionModal = ({
           />
         </div>
 
+        {companionFeedback && (
+          <div
+            role={companionFeedback.type === 'error' ? 'alert' : 'status'}
+            className={`px-3 py-2 rounded-lg text-xs border ${
+              companionFeedback.type === 'error'
+                ? 'bg-red-950/60 border-red-700/60 text-red-200'
+                : 'bg-emerald-950/60 border-emerald-700/60 text-emerald-200'
+            }`}
+          >
+            {companionFeedback.text}
+          </div>
+        )}
+
         {/* Top HQ Actions Strip (zero scroll required) */}
         <div className="flex flex-wrap items-center gap-1.5">
           {!isSpiritCourt && (
@@ -271,7 +285,10 @@ const CodexFactionModal = ({
             <button
               type="button"
               disabled={Boolean(factionBusy) || qmBlocked}
-              onClick={() => onFactionOp?.(faction.faction_id, 'quartermaster')}
+              onClick={async () => {
+                const ok = await onFactionOp?.(faction.faction_id, 'quartermaster');
+                if (ok) onClose?.();
+              }}
               title={qmBlocked ? t('codex.qm_locked_tip', 'Locked: Outlaws are blacklisted at Bureau HQ; specialized faction armories are members-only.') : undefined}
               className={`hk-btn text-xs border gap-1.5 py-1.5 px-2.5 ${
                 qmBlocked

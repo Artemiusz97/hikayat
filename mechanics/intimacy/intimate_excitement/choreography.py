@@ -272,16 +272,34 @@ def reconcile_choreography_coherence(
                 changed = True
         elif p_has_meta and not n_has_meta and p_plane:
             if not planes_ok:
-                n_entry["posture"] = n_pos
-                changed = True
+                n_fb_plane = classify_posture_plane(n_pos)
+                if not allowed_pairs or (p_plane, n_fb_plane) in allowed_pairs:
+                    n_entry["posture"] = n_pos
+                    changed = True
+                else:
+                    if not _is_protected_climax_or_aftercare_posture(p_entry.get("posture")):
+                        p_entry["posture"] = p_pos
+                        changed = True
+                    if not _is_protected_climax_or_aftercare_posture(n_entry.get("posture")):
+                        n_entry["posture"] = n_pos
+                        changed = True
             if _needs_action_fill(p_entry.get("current_action")):
                 p_entry["current_action"] = p_act
             n_entry["current_action"] = n_act
             changed = True
         elif n_has_meta and not p_has_meta and n_plane:
             if not planes_ok:
-                p_entry["posture"] = p_pos
-                changed = True
+                p_fb_plane = classify_posture_plane(p_pos)
+                if not allowed_pairs or (p_fb_plane, n_plane) in allowed_pairs:
+                    p_entry["posture"] = p_pos
+                    changed = True
+                else:
+                    if not _is_protected_climax_or_aftercare_posture(p_entry.get("posture")):
+                        p_entry["posture"] = p_pos
+                        changed = True
+                    if not _is_protected_climax_or_aftercare_posture(n_entry.get("posture")):
+                        n_entry["posture"] = n_pos
+                        changed = True
             if _needs_action_fill(n_entry.get("current_action")):
                 n_entry["current_action"] = n_act
             p_entry["current_action"] = p_act

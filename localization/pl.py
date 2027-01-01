@@ -360,6 +360,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Tabliczka Arkanów",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Tablica uczniowska",
+    "hunter_commissions": "Zlecenia łowcy",
+    "field_commissions": "Zlecenia terenowe",
+    "client_gigs": "Zlecenia klientów",
+    "contract_missions": "Misje kontraktowe",
+    "errands_gigs": "Sprawunki i zlecenia",
+    "local_tasks": "Lokalne zadania",
+    "guild_postings": "Ogłoszenia gildii",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Przytulny",
     "intensity_balanced": "Zbalansowany",

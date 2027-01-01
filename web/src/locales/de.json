@@ -403,7 +403,10 @@
     "base_timing": "Basis-Tempo",
     "baseline_init": "Basis",
     "inspect_short": "Prüfen",
-    "hide_short": "Ausblenden"
+    "hide_short": "Ausblenden",
+    "stability_label": "Haltung",
+    "breached_badge": "Gebrochen",
+    "staggered_badge": "Taumelnd"
   },
   "inventory": {
     "all": "Alle Gegenstände",
@@ -842,7 +845,7 @@
     "abilities_locked_note": "Erreiche Freund-Status (100+ Zuneigung) oder rekrutiere sie in deine Gruppe, um Spezialfähigkeiten freizuschalten.",
     "civilian_classification": "Zivile Einstufung",
     "unawakened_tag": "Unerweckt",
-    "unawakened_penalty_badge": "Unerweckt (Profan vs. Anomalie: -50 % Schaden · +50 % erlittener · Verletzt keine Körperlosen)",
+    "unawakened_penalty_badge": "Unerweckt (Profan vs. Anomalie: -50 % Schaden · +50 % erlittener Schaden · Verletzt keine Körperlosen)",
     "civilian_party_note": "Gewöhnlicher Bürger ohne Mana oder Spezialfähigkeiten. Als Kontakt verfügbar, kann aber nicht in die Einsatzgruppe rekrutiert werden.",
     "civilian_deceased_note": "Während eines Anomalie-Bruchs mangels angeborenen Manaschutzes dauerhaft ums Leben gekommen.",
     "spirit_resident_classification": "Einstufung als Geisterbewohner",
@@ -1016,7 +1019,15 @@
     "unawakened_tooltip_desc": "Gewöhnliche Person ohne angeborene Fähigkeiten. Nutzt standardmäßige physische LP ohne MP (0 MP).",
     "unawakened_tooltip_offense": "Profane Waffen vs. Anomalien: -50 % Schaden · Verletzt keine Körperlosen (Anomalie-/Elementarausrüstung umgeht dies).",
     "unawakened_tooltip_defense": "Erleidet +50 % Schaden durch Anomalien.",
-    "unawakened_tooltip_party": "Als Kontakt verfügbar; kann nicht der Einsatzgruppe beitreten."
+    "unawakened_tooltip_party": "Als Kontakt verfügbar; kann nicht der Einsatzgruppe beitreten.",
+    "age_label": "Alter: {{age}}",
+    "vault_facility_label": "Tresoranlage",
+    "category_label": "Kategorie",
+    "safehouse_rest_tip": "LP & MP im Fraktionsversteck regenerieren",
+    "rest_rep_hint": "Erfordert Ruf ‚Gemocht‘ (+1 Ruf)",
+    "active_status": "Aktiv",
+    "you_badge": "Du",
+    "hq_label": "HQ"
   },
   "scene": {
     "title": "Szene & Welt",
@@ -1274,7 +1285,16 @@
     "aroused_source_sensitive_spot": "Empfindliche Stelle",
     "aroused_source_kink_desire": "Verlangen & Vorliebe",
     "aroused_source_service_act": "Lust schenken",
-    "aroused_source_voyeur_watch": "Zusehen"
+    "aroused_source_voyeur_watch": "Zusehen",
+    "minutes_short": "{{count}} Min.",
+    "clothing_summary_fully_clothed": "Voll bekleidet",
+    "clothing_summary_disheveled": "Zerzaust",
+    "clothing_summary_underwear_only": "Nur Unterwäsche",
+    "clothing_summary_topless": "Oben ohne",
+    "clothing_summary_shirtless": "Oberkörperfrei",
+    "clothing_summary_bottomless": "Unten ohne",
+    "clothing_summary_fully_naked": "Vollständig nackt",
+    "resonance_hard_limit": "Harte Grenze"
   },
   "conditions": {
     "aroused": "Erregt",
@@ -1764,12 +1784,29 @@
     "group_window_scale": "Fenster & Größe",
     "group_visual_effects": "Visuelle Effekte",
     "window_style": "Fensterstil",
+    "hud_layout": "HUD-Layout",
+    "hud_layout_style_1": "Stil 1",
+    "hud_layout_style_2": "Stil 2",
+    "hud_layout_style_3": "Stil 3",
+    "hud_layout_desc_style_1": "Steuerung oben links · Zeit, Kalender & Wetter oben rechts.",
+    "hud_layout_desc_style_2": "Steuerung & Status oben links · Szenenleiste bündig oben.",
+    "hud_layout_desc_style_3": "Zeit, Kalender & Wetter zentriert · Szenenleiste bündig oben.",
     "timeskip_control": "Zeitsprung-Steuerung",
     "timeskip_slider": "Regler",
     "timeskip_dial": "Zifferblatt",
     "season_days_short": "{{days}} T.",
     "audio_sfx_group": "Soundeffekte",
-    "audio_voice_group": "Sprachausgabe"
+    "audio_voice_group": "Sprachausgabe",
+    "telemetry_probe_check_sentinel_structure": "Marker-Abschnitte erkannt",
+    "telemetry_probe_check_zero_stat_leak": "Keine Rohwerte oder JSON-Tags",
+    "telemetry_probe_check_presence_isolation": "Abwesender NPC ausgelassen",
+    "telemetry_probe_check_choices_valid": "Mindestens 2 Optionen erhalten",
+    "telemetry_probe_check_language_match": "Sprachabgleich",
+    "telemetry_probe_check_json_schema": "Gültiges Aktionsklassifikations-JSON",
+    "telemetry_probe_check_valid_stat_intent": "Gültige Attribut- und Absichtsfelder",
+    "telemetry_probe_check_no_refusal": "Keine Ablehnung im Text",
+    "telemetry_probe_check_budget_timeout": "Zeitlimit des Bereitschaftstests",
+    "telemetry_probe_fallback_note": "Ersatz für {{model}}"
   },
   "dashboard": {
     "welcome": "Willkommen zurück,",
@@ -2359,7 +2396,10 @@
     "exp_performed_and_received": "Beides",
     "exp_given": "Aktiv",
     "exp_given_and_received": "Beides",
-    "awakened_tier_badge": "Erweckt · T{{tier}}"
+    "awakened_tier_badge": "Erweckt · T{{tier}}",
+    "hard_limit_badge": "Harte Grenze",
+    "size_plain": "Größe",
+    "bust_plain": "Oberweite"
   },
   "phone": {
     "load_older_messages": "Ältere Nachrichten laden",
@@ -2409,7 +2449,15 @@
       "pact_breach": "Paktbruch-Alarm",
       "tithe_due_soon": "Pakt-Abgabe bald fällig",
       "unread_dms": "{{count}} ungelesene Nachrichten",
-      "unread_feed": "{{count}} neue Beiträge"
+      "unread_feed": "{{count}} neue Beiträge",
+      "unread_dms_one": "{{count}} ungelesene Nachricht",
+      "unread_dms_few": "{{count}} ungelesene Nachrichten",
+      "unread_dms_many": "{{count}} ungelesene Nachrichten",
+      "unread_dms_other": "{{count}} ungelesene Nachrichten",
+      "unread_feed_one": "{{count}} neuer Beitrag",
+      "unread_feed_few": "{{count}} neue Beiträge",
+      "unread_feed_many": "{{count}} neue Beiträge",
+      "unread_feed_other": "{{count}} neue Beiträge"
     },
     "apps": {
       "photos": "Fototresor",
@@ -2622,7 +2670,9 @@
       "cat_misc": "Sonstiges",
       "default_item_desc": "Kurierartikel",
       "offline_catalog": "Kuriernetz ohne Empfang nicht verfügbar.",
-      "slots_bonus": "+{{count}} Plätze"
+      "slots_bonus": "+{{count}} Plätze",
+      "quick_equip_failed": "Gegenstand konnte nicht angelegt werden.",
+      "quick_pin_failed": "Gegenstand konnte nicht angepinnt werden."
     },
     "bounties": {
       "refresh_title": "Schwarzes-Brett-Aufträge aktualisieren",
@@ -2972,7 +3022,7 @@
     "gift_btn": "Schenken"
   },
   "atlas": {
-    "title": "Weltatlas & Schnellreise",
+    "title": "Weltatlas",
     "active_leads": "⭐ {{count}} Aktiver Quest-Hinweis",
     "active_leads_plural": "⭐ {{count}} Aktive Quest-Hinweise",
     "current_position": "Aktuelle Position:",
@@ -2983,7 +3033,8 @@
     "here": "Hier",
     "traveling": "Reise...",
     "travel": "Reisen",
-    "travel_with_tag": "Reisen ({{tag}})",
+    "travel_with_tag": "Reisen · {{tag}}",
+    "jump_to_current": "Zum aktuellen Ort springen",
     "travel_here": "Hierher reisen",
     "charting": "Kartografiere entdeckte Regionen und Wegpunkte...",
     "no_regions_title": "Noch keine Regionen kartiert",
@@ -4169,7 +4220,8 @@
     "op_morning_after_late_start": "Späterer Morgenbeginn",
     "op_seasonal_venue_pivot": "Winterlicher Innenbetrieb",
     "op_sunset_curfew": "Ausgangssperre ab {{time}}",
-    "op_storm_shelter_advisory": "Sturmschutz-Hinweis"
+    "op_storm_shelter_advisory": "Sturmschutz-Hinweis",
+    "today": "Heute"
   },
   "weather": {
     "arch_clear": "Klarer Himmel",
@@ -4554,6 +4606,11 @@
     "auto_active": "Auto · {{name}}",
     "pattern_only": "Nur Muster",
     "pattern_only_desc": "Hintergrundgrafik ausblenden für eine klare Milchglas-Oberfläche",
+    "scrim_intensity": "Abdunkelung & Design-Tönung",
+    "scrim_intensity_desc": "Steuert Design-Abdunkelung und Farbtönung über Hintergrundbildern. Bei 0 % erscheinen die Originalfarben.",
+    "scrim_off": "Aus",
+    "scrim_subtle": "Dezent",
+    "scrim_default": "Standard",
     "groups": {
       "sakura": "Sakura-Kollektion",
       "realms": "Welten & Menü"

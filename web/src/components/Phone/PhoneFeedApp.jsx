@@ -298,13 +298,19 @@ const PhoneFeedApp = ({
                               </span>
                             )}
                           </div>
-                          {post.author_handle && (
-                            <span className="text-[11px] text-purple-200 font-mono block truncate">
-                              {post.author_handle.startsWith('@')
-                                ? post.author_handle
-                                : `@${post.author_handle}`}
-                            </span>
-                          )}
+                          {post.author_handle && (() => {
+                            const formattedHandle = post.author_handle.startsWith('@')
+                              ? post.author_handle
+                              : `@${post.author_handle}`;
+                            return (
+                              <span
+                                title={formattedHandle}
+                                className="text-[11px] text-purple-200 font-mono block truncate"
+                              >
+                                {formattedHandle}
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">

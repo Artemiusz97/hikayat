@@ -1276,6 +1276,7 @@ def sever_entity_contract(
     *,
     turn_number: int = 1,
     mark_spurned: bool = False,
+    conn: Optional[sqlite3.Connection] = None,
 ) -> Dict[str, Any]:
     """Cleanly terminates an active player contract (after Medical/Temple scrub or Exorcism victory)."""
     sid = int(session_id)
@@ -1285,9 +1286,9 @@ def sever_entity_contract(
     now = time.time()
     removed_slot: Optional[str] = None
 
-    with UnitOfWork() as conn:
-        _ensure_contracts_v52_tables(conn)
-        row = conn.execute(
+    def _run(c: sqlite3.Connection) -> Dict[str, Any]:
+        _ensure_contracts_v52_tables(c)
+        row = c.execute(
             """SELECT * FROM session_entity_contracts
                WHERE session_id = ? AND holder_type = 'player' AND holder_id = ?
                  AND patron_id = ? AND status = 'active'
@@ -1297,21 +1298,29 @@ def sever_entity_contract(
         if not row:
             raise ValueError("No active contract found for that Patron.")
         cur = _hydrate_contract_row(row)
-        removed_slot = _remove_symbiotic_gear_in_conn(conn, cur["contract_key"], cur.get("bound_gear_item_id"))
+        r_slot = _remove_symbiotic_gear_in_conn(c, cur["contract_key"], cur.get("bound_gear_item_id"))
         new_status = "spurned" if mark_spurned else "severed"
-        conn.execute(
+        c.execute(
             """UPDATE session_entity_contracts
                SET status = ?, bound_gear_item_id = NULL, bound_gear_slot = '',
                    turn_updated = ?, updated_at = ?
                WHERE id = ?""",
             (new_status, int(turn_number), now, cur["id"]),
         )
-        conn.execute(
+        c.execute(
             """UPDATE user_patron_compendium
                SET is_currently_contracted = 0, times_severed = times_severed + 1, updated_at = ?
                WHERE user_id = ? AND patron_id = ?""",
             (now, uid, pid),
         )
+        return {"status": new_status, "patron_id": pid, "entity_name": cur["entity_name"], "removed_gear_slot": r_slot}
+
+    if conn is not None:
+        res = _run(conn)
+    else:
+        with UnitOfWork() as uow_c:
+            res = _run(uow_c)
+    removed_slot = res.get("removed_gear_slot")
 
     if removed_slot:
         try:
@@ -1319,7 +1328,7 @@ def sever_entity_contract(
             _sync_post_equipment_mutation(uid, changed_slot=removed_slot, raise_on_error=False)
         except Exception:
             pass
-    return {"status": new_status, "patron_id": pid, "entity_name": cur["entity_name"], "removed_gear_slot": removed_slot}
+    return res
 
 
 def liberate_npc_exclusive_pacts(

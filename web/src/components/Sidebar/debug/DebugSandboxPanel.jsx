@@ -56,6 +56,8 @@ const DebugSandboxPanel = ({
   const debugTimerRef = useRef(null);
   const diagReqIdRef = useRef(0);
   const diagAbortRef = useRef(null);
+  const sessionGenRef = useRef(0);
+  const activeSessionIdRef = useRef(session?.id ?? null);
 
   const inCombatSim = Boolean(session?.in_combat_sim);
   const inDesireRoom = Boolean(session?.in_desire_room);
@@ -64,6 +66,8 @@ const DebugSandboxPanel = ({
 
   useEffect(() => {
     setUnauthorized(false);
+    sessionGenRef.current += 1;
+    activeSessionIdRef.current = session?.id ?? null;
   }, [session?.id, user?.user_id]);
 
   useEffect(() => {
@@ -125,26 +129,37 @@ const DebugSandboxPanel = ({
     if (!user?.user_id || debugBusyRef.current) return;
     debugBusyRef.current = true;
     setDebugBusy(true);
+    if (diagAbortRef.current) diagAbortRef.current.abort();
+    diagReqIdRef.current += 1;
+    const reqSessionId = session?.id ?? null;
+    const reqSessionGen = sessionGenRef.current;
     try {
       const bodyPayload =
-        session?.id && payload.session_id === undefined
-          ? { ...payload, session_id: session.id }
+        reqSessionId && payload.session_id === undefined
+          ? { ...payload, session_id: reqSessionId }
           : payload;
       const res = await apiCall(`/api/debug/${user.user_id}`, {
         method: 'POST',
         body: JSON.stringify(bodyPayload),
       });
       if (!mountedRef.current) return;
+      const sameSession =
+        reqSessionGen === sessionGenRef.current &&
+        (activeSessionIdRef.current ?? null) === reqSessionId;
       setDebugStatMode(res.debug_stat_mode || 'off');
       setDebugCheckMode(res.debug_check_mode || 'off');
       if (res.debug_reveal_all_info !== undefined) {
         setDebugRevealAll(res.debug_reveal_all_info ? 1 : 0);
       }
       setDebugNotice(label || 'Sandbox updated');
-      if (payload.action && onRefreshCharacter) {
+      if (
+        (payload.action || payload.debug_stat_mode !== undefined) &&
+        onRefreshCharacter &&
+        sameSession
+      ) {
         Promise.resolve(onRefreshCharacter()).catch(() => {});
       }
-      if (res.session && onSessionUpdated) {
+      if (res.session && onSessionUpdated && sameSession) {
         onSessionUpdated(res.session);
       }
       if (

@@ -88,7 +88,7 @@ def _commit_vitals_ledger_if_authoritative(
     party: Optional[List[Any]] = None,
 ) -> bool:
     """Commit `outcome['_vitals_ledger']` end_hp/end_temp_hp/end_mp exactly once inside an active UnitOfWork."""
-    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed") or outcome.get("_anomalous_extracted"):
+    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed") or outcome.get("_anomalous_extraction_vitals_persisted"):
         return False
     raw_ledger = outcome.get("_vitals_ledger")
     if not isinstance(raw_ledger, dict):
@@ -2897,11 +2897,13 @@ async def _resolve_action_inner(
                     session.pop("_physical_state", None)
                     session["in_desire_room"] = False
                     session["desire_room_state"] = None
+                    session["met_npc_names"] = copy.deepcopy(_reloaded_after_des.get("met_npc_names") or [])
                     if isinstance(session.get("extra"), dict):
                         session["extra"]["in_desire_room"] = False
                         session["extra"]["desire_room_entered_turn"] = None
                         session["extra"]["desire_room_state"] = None
                         session["extra"]["dialogue_partners"] = _reloaded_after_des.get("dialogue_partners")
+                        session["extra"]["met_npc_names"] = _reloaded_after_des.get("met_npc_names")
             _restored_present_lows: set[str] = set()
             for _rn_des in (
                 list((f_sess or {}).get("current_npcs") or ())
@@ -2927,6 +2929,8 @@ async def _resolve_action_inner(
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
                 outcome["_physical_state"] = copy.deepcopy(_restored_phys_des)
                 outcome["intimate_update"] = None
+                outcome["relationship_updates"] = []
+                outcome["social_feedback_pills"] = []
                 outcome.pop("_exited_partners", None)
                 outcome["_skip_auto_scene_image"] = True
                 _refresh_post_exit_room_choices(
@@ -2955,6 +2959,7 @@ async def _resolve_action_inner(
             _merged_sess_extra["desire_room_entered_turn"] = None
             _merged_sess_extra["desire_room_state"] = None
             _merged_sess_extra["dialogue_partners"] = (f_sess or {}).get("dialogue_partners")
+            _merged_sess_extra["met_npc_names"] = (f_sess or {}).get("met_npc_names")
             n_char = db.get_character(user_id, session_id=session_id)
             xp_l_gained = 0
             lvls_l_gained = []
@@ -3191,6 +3196,7 @@ async def _resolve_action_inner(
             **({"story_feed_banners": list(outcome["_story_feed_banners"])} if isinstance(outcome.get("_story_feed_banners"), list) and outcome["_story_feed_banners"] else {}),
             **({"is_combat_sim": True} if _is_sim_turn_res else {}),
             **({"is_desire_room": True} if _is_des_turn_res else {}),
+            **({"is_desire_room_exit": True} if _is_des_exit_res else {}),
         }
         raw_bd = action.get("check_breakdown")
         if isinstance(raw_bd, dict):

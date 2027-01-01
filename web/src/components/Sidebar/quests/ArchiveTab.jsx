@@ -4,9 +4,11 @@ import { cleanProseLocations } from '../../../utils/locationFormat';
 const isStoryArchivedQuest = (q) => {
   if (!q || typeof q !== 'object') return false;
   const qType = String(q.quest_type || '').trim().toLowerCase();
+  const qId = String(q.quest_id || '').trim().toLowerCase();
   return Boolean(
     q.is_story_quest ||
       q.is_prologue ||
+      qId.startsWith('acad_main_') ||
       qType === 'story' ||
       qType === 'story quest' ||
       qType === 'main quest' ||

@@ -764,6 +764,21 @@ def _reduce_physical_state_and_memories(
                     _mk_ch = match_actor_key(str(_pn_ch), _actors_ch)
                     if _mk_ch in _actors_ch and _mk_ch != _pk_ch and _mk_ch not in _p_keys_ch:
                         _p_keys_ch.append(_mk_ch)
+                _tgt_name_ch = ""
+                for _a_tgt in (pctx.actions or []):
+                    if isinstance(_a_tgt, dict):
+                        _ri_tgt = _a_tgt.get("resolved_intent") if isinstance(_a_tgt.get("resolved_intent"), dict) else {}
+                        _cand_tgt = str(_ri_tgt.get("target_npc") or _a_tgt.get("target_npc") or "").strip()
+                        if _cand_tgt:
+                            _tgt_name_ch = _cand_tgt.split(",")[0].strip()
+                            break
+                if not _tgt_name_ch:
+                    _tgt_name_ch = str(_exc_ch.get("current_partner") or "").strip()
+                if _tgt_name_ch and len(_p_keys_ch) > 1:
+                    _tgt_mk_ch = match_actor_key(_tgt_name_ch, _actors_ch)
+                    if _tgt_mk_ch in _p_keys_ch:
+                        _p_keys_ch.remove(_tgt_mk_ch)
+                        _p_keys_ch.insert(0, _tgt_mk_ch)
             _act_ch = (
                 "aftercare"
                 if (_st_ch == "S6" or "aftercare" in _ic_ch.lower())

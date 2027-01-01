@@ -352,7 +352,7 @@ def enter_desire_room(
         phys_state = materialize_session_physical_state(eff_sid, conn=c)
         origin_extra_keys = {
             k: copy.deepcopy(origin_extra[k])
-            for k in ("dialogue_partners", "npc_conversation_ledgers")
+            for k in ("dialogue_partners", "npc_conversation_ledgers", "met_npc_names")
             if k in origin_extra
         }
 
@@ -1540,6 +1540,21 @@ def purge_desire_room_ephemeral_partners(
         conn.execute("DELETE FROM npc_memories WHERE session_id = ? AND turn_index >= ?", (eff_sid, min_turn))
 
     conn.execute("DELETE FROM contacts WHERE session_id = ? AND lower(npc_id) LIKE 'desire\\_%' ESCAPE '\\'", (eff_sid,))
+    conn.execute("DELETE FROM households WHERE session_id = ? AND lower(household_key) LIKE '%\\_desire\\_%' ESCAPE '\\'", (eff_sid,))
+    conn.execute("DELETE FROM school_directory WHERE session_id = ? AND lower(npc_id) LIKE 'desire\\_%' ESCAPE '\\'", (eff_sid,))
+    if safe_names_low:
+        ph_sn = ",".join("?" for _ in safe_names_low)
+        sd_params: list[Any] = [eff_sid] + safe_names_low
+        sd_sql = f"DELETE FROM school_directory WHERE session_id = ? AND lower(sibling_name) IN ({ph_sn})"
+        if prot_ids_low:
+            ph_pi = ",".join("?" for _ in prot_ids_low)
+            sd_sql += f" AND lower(npc_id) NOT IN ({ph_pi})"
+            sd_params.extend(sorted(prot_ids_low))
+        if prot_names_low:
+            ph_pn = ",".join("?" for _ in prot_names_low)
+            sd_sql += f" AND lower(name) NOT IN ({ph_pn})"
+            sd_params.extend(sorted(prot_names_low))
+        conn.execute(sd_sql, sd_params)
     conn.execute("DELETE FROM actor_physical_turn_snapshots WHERE session_id = ? AND turn_number >= ?", (eff_sid, min_turn))
     conn.execute("DELETE FROM social_turn_snapshots WHERE session_id = ? AND turn_number >= ?", (eff_sid, min_turn))
 
@@ -1602,10 +1617,27 @@ def exit_desire_room(
         )
 
         if not isinstance(snapshot, dict) or not snapshot:
+            fb_extra_patch: dict[str, Any] = {
+                "in_desire_room": False,
+                "desire_room_entered_turn": None,
+                "desire_room_state": None,
+            }
+            fb_ex = _parse_json_field(sess.get("extra_json"), {})
+            fb_met = fb_ex.get("met_npc_names")
+            fb_drop = {
+                str(n).strip().lower()
+                for n in (d_state.get("partner_names") or [])
+                if str(n or "").strip()
+            }
+            if isinstance(fb_met, list) and fb_drop:
+                fb_extra_patch["met_npc_names"] = [
+                    m for m in fb_met
+                    if str(m or "").strip().lower() not in fb_drop
+                ]
             db.update_session(
                 eff_sid,
                 nearby_enemies=[],
-                extra={"in_desire_room": False, "desire_room_entered_turn": None, "desire_room_state": None},
+                extra=fb_extra_patch,
             )
             collapse_dynamic_realm(eff_sid, DESIRE_ROOM_REALM_ID, conn=c)
             return {
@@ -1660,6 +1692,7 @@ def exit_desire_room(
             "desire_room_state": None,
             "dialogue_partners": origin_extra_keys.get("dialogue_partners"),
             "npc_conversation_ledgers": origin_extra_keys.get("npc_conversation_ledgers"),
+            "met_npc_names": origin_extra_keys.get("met_npc_names"),
         }
 
         sess_kwargs: dict[str, Any] = {

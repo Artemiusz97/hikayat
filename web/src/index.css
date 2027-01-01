@@ -32,6 +32,7 @@
   --acrylic-border-a: 0.55;
   --acrylic-highlight: oklch(1 0 0 / 0.14);
   --backdrop-scrim: radial-gradient(ellipse at center, oklch(0.06 0.01 260 / 0.22) 0%, oklch(0.04 0.01 260 / 0.56) 100%);
+  --backdrop-scrim-opacity: 1;
   --modal-backdrop-bg: rgba(5, 7, 12, 0.58);
   --modal-backdrop-blur: 2px;
   --in-oklab: ;
@@ -768,6 +769,7 @@ body {
 
   .hk-backdrop-scrim {
     background: var(--backdrop-scrim);
+    opacity: var(--backdrop-scrim-opacity, 1);
   }
 
   /* Scheme-aware outcome prose ink (preserves dark-theme tones, raises light-theme contrast >= AA). */
@@ -1018,6 +1020,9 @@ body {
 .hk-theme-atmosphere {
   pointer-events: none;
   overflow: hidden;
+}
+.hk-backdrop-root:not([data-backdrop-id='pattern']) .hk-theme-atmosphere {
+  opacity: var(--backdrop-scrim-opacity, 1);
 }
 .hk-theme-atmosphere::before,
 .hk-theme-atmosphere::after {

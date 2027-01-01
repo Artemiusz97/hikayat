@@ -777,8 +777,9 @@ def derive_npc_hobbies_and_topics(
         or "npc"
     ).strip().lower()
     role = str(ent.get("role") or ent.get("occupation") or basic.get("role") or basic.get("occupation") or "").strip().lower()
-    race = str(ent.get("race") or basic.get("race") or (ent.get("appearance") or {}).get("race") or "").strip()
-    gender = str(ent.get("gender") or basic.get("gender") or (ent.get("appearance") or {}).get("gender") or "").strip()
+    _app_ht = ent.get("appearance") if isinstance(ent.get("appearance"), Mapping) else {}
+    race = str(ent.get("race") or basic.get("race") or _app_ht.get("race") or "").strip()
+    gender = str(ent.get("gender") or basic.get("gender") or _app_ht.get("gender") or "").strip()
     race_family = classify_race_preference_family(race)
     gender_bucket = _normalize_gender_bucket(gender)
     trait_ids = _extract_trait_ids(ent, basic)

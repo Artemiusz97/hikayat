@@ -502,7 +502,12 @@ def classify_intimate_act(
 
     if not is_foreplay_only:
         # 1.5. Check Self-Pleasure (player solo/exhibition, partner, or mutual)
-        if matches_boundary(clean_text, SELF_PLEASURE_KEYWORDS):
+        if (
+            not act_is_penetrative_only
+            and not act_is_manual_only
+            and not (act_only and matches_boundary(act_only, ORAL_KEYWORDS))
+            and matches_boundary(clean_text, SELF_PLEASURE_KEYWORDS)
+        ):
             if matches_boundary(clean_text, SELF_PLEASURE_MUTUAL_INDICATORS):
                 res["act_type"] = "self_pleasure_mutual"
                 res["player_stimulated"] = True
@@ -738,14 +743,17 @@ def classify_intimate_act(
             )
             _dis_ids_cl = list(ev_cl.get("matched_dislike_ids") or [])
             _beh_ids_cl = list(ev_cl.get("matched_behavioral_dislike_ids") or [])
-            if is_anal_act and (
-                "receiving_anal" in (u_prefs_cl.get("dislikes") or [])
-                or "giving_anal" in (u_prefs_cl.get("dislikes") or [])
-                or "anal" in turn_offs_str
+            _canon_anal_dislikes = {
+                x for x in (u_prefs_cl.get("dislikes") or [])
+                if x in ("receiving_anal", "giving_anal")
+            }
+            if is_anal_act and not _canon_anal_dislikes and (
+                "anal" in turn_offs_str
                 or "backdoor" in turn_offs_str
             ):
-                if "receiving_anal" not in _dis_ids_cl and "giving_anal" not in _dis_ids_cl:
-                    _dis_ids_cl.append("receiving_anal")
+                _anal_dir_id = "giving_anal" if res["act_type"] == "anal_receive" else "receiving_anal"
+                if _anal_dir_id not in _dis_ids_cl:
+                    _dis_ids_cl.append(_anal_dir_id)
             if _dis_ids_cl or _beh_ids_cl or ev_cl["custom_turn_off_hits"] or (turn_offs_str and is_turn_off_triggered(target_to_text, turn_offs_str, likes_str)):
                 res["disliked_act_ids"] = _dis_ids_cl
                 res["behavioral_dislike_ids"] = _beh_ids_cl

@@ -21,6 +21,8 @@ const PhoneHomeApp = ({
   appointments = [],
   unreadDmCounts = {},
   unreadGossipCount = 0,
+  latestUnreadDmCursor = 0,
+  latestUnreadGossipCursor = 0,
   notificationAcks = {},
   onAckNotification = null,
   availableBounties = [],
@@ -75,9 +77,11 @@ const PhoneHomeApp = ({
   const candidateNotifications = [];
   if (unreadDmTotal > 0) {
     const firstNpcKey = Object.keys(unreadDmCounts || {}).find((k) => Number(unreadDmCounts[k]) > 0) || null;
+    const dmCursor = Number(latestUnreadDmCursor || 0);
+    const dmCursorSeg = dmCursor > 0 ? `:${dmCursor}` : '';
     candidateNotifications.push({
       id: 'unread_dms',
-      signature: `dm:${unreadDmTotal}:${firstNpcKey || ''}`,
+      signature: `dm:${unreadDmTotal}${dmCursorSeg}:${firstNpcKey || ''}`,
       appId: 'dms',
       npcId: firstNpcKey,
       icon: MessageSquare,
@@ -143,9 +147,11 @@ const PhoneHomeApp = ({
     });
   }
   if (unreadGossipCount > 0) {
+    const gossipCursor = Number(latestUnreadGossipCursor || 0);
+    const gossipCursorSeg = gossipCursor > 0 ? `:${gossipCursor}` : '';
     candidateNotifications.push({
       id: 'feed',
-      signature: `gossip:${unreadGossipCount}`,
+      signature: `gossip:${unreadGossipCount}${gossipCursorSeg}`,
       appId: 'feed',
       icon: Sparkles,
       iconBg: 'bg-purple-500/25 text-purple-200',

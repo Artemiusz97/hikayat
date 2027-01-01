@@ -18,6 +18,7 @@ from mechanics.world import resolve_scene_merchant_ui_state
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.characters.physical_state import (
+    ACCESSORY_AND_OUTERWEAR_SLOTS as _HUD_ACC_SLOTS,
     actor_key_matches,
     compute_clothing_summary_badge,
     find_player_actor_key,
@@ -2018,7 +2019,6 @@ def _enrich_session_for_client_body(
     session["player_physical_state"] = None
     try:
         from mechanics.characters.physical_state import (
-            ACCESSORY_AND_OUTERWEAR_SLOTS as _HUD_ACC_SLOTS,
             is_default_standing_posture as _hud_is_def_stand,
             normalize_holding_is_empty as _hud_is_empty_hold,
         )
@@ -2541,6 +2541,11 @@ def _enrich_session_for_client_body(
             else {"items": [], "commando": False, "braless": False, "is_fully_clothed": _is_fc_scene(_sas_p_cloth, gender=_sas_p_gender)}
         )
         _sas_p_exc_info = session.get("player_excitement") if isinstance(session.get("player_excitement"), dict) else None
+        _sas_p_removed_acc = [
+            _sl
+            for _sl in _HUD_ACC_SLOTS
+            if str(_sas_p_cloth.get(_sl) or "").strip().lower().startswith("removed")
+        ]
         _sas_player_obj = {
             "name": _sas_p_name,
             "stage": _sas_eff_stage,
@@ -2551,6 +2556,7 @@ def _enrich_session_for_client_body(
             "status_effects": _sas_p_status_tags,
             "status_details": _sas_p_status_details,
             "clothing_summary": compute_clothing_summary_badge(_sas_p_cloth, gender=_sas_p_gender) if _sas_p_cloth else "",
+            "removed_accessories": _sas_p_removed_acc,
             "is_fully_clothed": bool(_sas_p_tracked["is_fully_clothed"]),
             "clothing_items": _sas_p_tracked["items"] if _sas_in_intimate else [],
             "commando": bool(_sas_p_tracked["commando"]),
@@ -2731,6 +2737,11 @@ def _enrich_session_for_client_body(
                         _p_status_details.append(_ent)
 
                 _sas_active_partner_names.append(_pn_clean)
+                _p_removed_acc = [
+                    _sl
+                    for _sl in _HUD_ACC_SLOTS
+                    if str(_pc_s.get(_sl) or "").strip().lower().startswith("removed")
+                ]
                 _sas_partners.append({
                     "name": _pn_clean,
                     "stage": _p_st_code,
@@ -2740,6 +2751,7 @@ def _enrich_session_for_client_body(
                     "status_effects": _p_tags,
                     "status_details": _p_status_details,
                     "clothing_summary": compute_clothing_summary_badge(_pc_s, gender=_pg_s) if _pc_s else str(_npc_s.get("clothing_status") or ""),
+                    "removed_accessories": _p_removed_acc,
                     "is_fully_clothed": bool(_p_tracked["is_fully_clothed"]),
                     "clothing_items": _p_tracked["items"],
                     "commando": bool(_p_tracked["commando"]),
@@ -2767,13 +2779,21 @@ def _enrich_session_for_client_body(
                     _sas_in_intimate and str(_cn_mark.get("name") or "").strip().lower() in _sas_active_low
                 )
 
+        from mechanics.world.locations import humanize_focal_point as _humanize_fp_sas
+        _sas_focal_hum = _humanize_fp_sas(
+            _sas_focal,
+            session_id=sid_int,
+            node_id=str(session.get("current_node_id") or ""),
+            scenario_key=str(session.get("scenario") or ""),
+            char_name=str((_sas_player_obj or {}).get("name") or ""),
+        )
         session["scene_actor_state"] = {
             "mode": _sas_mode,
             "solo_mode": _sas_solo,
             "stage": _sas_eff_stage,
             "stage_key": _sas_eff_stage_key,
             "surface": str(_sas_phys.get("contact_surface") or _sas_flow.get("contact_surface") or "").strip(),
-            "focal_point": _sas_focal,
+            "focal_point": _sas_focal_hum,
             "player": _sas_player_obj,
             "partners": _sas_partners,
             "active_partner_names": _sas_active_partner_names,

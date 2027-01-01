@@ -1096,6 +1096,41 @@ def _post_remap_commitments_conflicting_ids(load_ctx: dict[str, Any]) -> None:
             _log.warning("Post-load commitment conflict remap failed for commitment %s: %s", cm_r["id"], exc)
 
 
+def _post_remap_phone_notification_ack_signatures(load_ctx: dict[str, Any]) -> None:
+    commitment_id_map: dict[int, int] = load_ctx["id_maps"].get("commitments_ledger") or {}
+    conn = load_ctx["conn"]
+    new_sid = load_ctx["new_session_id"]
+    rows = conn.execute(
+        "SELECT notif_key, ack_signature FROM phone_notification_acks WHERE session_id = ? AND ack_signature LIKE 'appt:%'",
+        (new_sid,),
+    ).fetchall()
+    for r in rows:
+        sig = str(r["ack_signature"] or "")
+        body = sig[5:]
+        remapped: list[str] = []
+        for tok in body.split(","):
+            tok_s = tok.strip()
+            if not tok_s:
+                continue
+            try:
+                old_id = int(tok_s)
+            except (TypeError, ValueError):
+                remapped.append(tok_s)
+                continue
+            mapped = commitment_id_map.get(old_id)
+            remapped.append(str(mapped if mapped is not None else old_id))
+        if remapped:
+            conn.execute(
+                "UPDATE phone_notification_acks SET ack_signature = ? WHERE session_id = ? AND notif_key = ?",
+                (f"appt:{','.join(remapped)}", new_sid, r["notif_key"]),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = ?",
+                (new_sid, r["notif_key"]),
+            )
+
+
 def _post_remap_campaign_spines_nested_ids(load_ctx: dict[str, Any]) -> None:
     conn = load_ctx["conn"]
     old_sid = load_ctx["old_session_id"]
@@ -1459,6 +1494,7 @@ _POST_LOAD_HOOKS: dict[str, Callable[[dict[str, Any]], None]] = {
     "rebuild_session_digests_fts": _post_rebuild_session_digests_fts,
     "remap_clue_deduction_parents": _post_remap_clue_deduction_parents,
     "remap_commitments_conflicting_ids": _post_remap_commitments_conflicting_ids,
+    "remap_phone_notification_ack_signatures": _post_remap_phone_notification_ack_signatures,
     "remap_campaign_spines_nested_ids": _post_remap_campaign_spines_nested_ids,
     "remap_quest_dossiers_nested_ids": _post_remap_quest_dossiers_nested_ids,
 }

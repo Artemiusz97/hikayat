@@ -609,6 +609,7 @@ def _build_explicit_act_tags(
     pc_is_male: bool,
     p_is_male: bool,
     is_group: bool,
+    has_observer: bool = True,
 ) -> Tuple[str, str, bool]:
     """Return `(scene_action_tags, primary_pose_tag, allow_pov_hand)` for explicit mode."""
     pair_tag = _pair_orientation_tag(pc_is_male, p_is_male)
@@ -621,6 +622,20 @@ def _build_explicit_act_tags(
     if is_undress:
         t = "nsfw, sensual, undressing, clothes pull, peeling off clothes, teasing, bare skin"
         return (f"{t}, pov" if is_pov else t), "undressing, reaching out, teasing pose", is_pov
+    if act_norm == "self_pleasure_player":
+        t = (
+            "nsfw, explicit, masturbation, touching self, flushed skin"
+            if has_observer
+            else "nsfw, explicit, masturbation, solo, touching self, flushed skin"
+        )
+        pose_sp = "watching closely, flushed, leaning back" if has_observer else "reclining, touching self, flushed"
+        return (f"{t}, pov" if is_pov else t), pose_sp, is_pov
+    if act_norm == "self_pleasure_partner":
+        t = f"nsfw, explicit, {'male masturbation' if p_is_male else 'female masturbation'}, touching self, legs apart, looking at viewer"
+        return (f"pov, {t}" if is_pov else t), "reclining, touching self, looking at viewer", False
+    if act_norm == "self_pleasure_mutual":
+        t = f"nsfw, explicit, {pair_tag}, mutual masturbation, watching each other"
+        return (f"{t}, pov" if is_pov else t), "reclining close, touching self, looking at viewer", False
     if act_norm == "oral_mutual" or pos_norm == "oral_69":
         return f"nsfw, explicit, {pair_tag}, 69, mutual oral, lying down, intertwined bodies", "lying down, intertwined", is_pov
     if act_norm == "oral_give" or pos_norm == "oral_give_kneeling":
@@ -639,15 +654,6 @@ def _build_explicit_act_tags(
         if p_is_male:
             return f"nsfw, explicit, {pair_tag}, handjob, manual stimulation", "leaning close, breathless", is_pov
         return f"nsfw, explicit, {pair_tag}, fingering, manual stimulation, legs apart, reclining", "reclining, legs apart", is_pov
-    if act_norm == "self_pleasure_player":
-        t = "nsfw, explicit, masturbation, solo, touching self, flushed skin"
-        return (f"{t}, pov" if is_pov else t), "reclining, touching self, flushed", is_pov
-    if act_norm == "self_pleasure_partner":
-        t = f"nsfw, explicit, {'male masturbation' if p_is_male else 'female masturbation'}, touching self, legs apart, looking at viewer"
-        return (f"pov, {t}" if is_pov else t), "reclining, touching self, looking at viewer", False
-    if act_norm == "self_pleasure_mutual":
-        t = f"nsfw, explicit, {pair_tag}, mutual masturbation, watching each other"
-        return (f"{t}, pov" if is_pov else t), "reclining close, touching self, looking at viewer", False
     if act_norm == "manual_receive" or pos_norm == "manual_receive":
         if pc_is_male:
             t = f"nsfw, explicit, {pair_tag}, handjob, kneeling, looking at viewer"
@@ -784,6 +790,7 @@ def compose_intimate_scene_sdxl_block(
             pc_is_male=pc_is_male,
             p_is_male=p0_male_eff,
             is_group=is_group,
+            has_observer=bool(partners),
         )
 
     if is_pov and not is_group:

@@ -256,8 +256,10 @@ const CodexPanel = ({
       if (action === 'promote' && data && !data.auto_promoted && data.action_prompt && onTriggerAction) {
         await onTriggerAction({ custom_action_text: data.action_prompt });
       }
+      return true;
     } catch (err) {
       setCompanionFeedback({ type: 'error', text: err.message || 'Faction operation failed.' });
+      return false;
     } finally {
       setFactionBusy(null);
     }
@@ -646,6 +648,7 @@ const CodexPanel = ({
               session={session}
               agentDossier={agentDossier}
               factionBusy={factionBusy}
+              companionFeedback={companionFeedback}
               onFactionOp={handleFactionOp}
               calibId={calibId}
               calibCost={calibCost}

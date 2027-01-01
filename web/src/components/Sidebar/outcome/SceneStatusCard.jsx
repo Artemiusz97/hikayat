@@ -8,6 +8,7 @@ import {
   getExcitementDisplayText,
 } from '../../../utils/excitementMeter';
 import {
+  formatClothingSummary,
   formatGarmentDisplayName,
   formatGarmentStateLabel,
   formatLocalizedAction,
@@ -124,7 +125,13 @@ const StatusChip = ({ item, t }) => {
     tooltipParts.push(`${label}${stackText}`);
     if (detail) tooltipParts.push(detail);
     if (duration !== null && duration > 0) {
-      tooltipParts.push(`${duration}${durationUnit === 'm' ? ' min' : ' turns'}`);
+      tooltipParts.push(
+        durationUnit === 'm'
+          ? t('scene.minutes_short', { count: duration, defaultValue: `${duration} min` })
+          : duration === 1
+            ? t('scene.turns_count_one', { count: 1, defaultValue: '1 Turn' })
+            : t('scene.turns_count_other', { count: duration, defaultValue: `${duration} Turns` })
+      );
     }
   }
   const hasRichTip = Boolean(hasArousedSources || detail || durShort);
@@ -388,14 +395,28 @@ const ActorBlock = ({
           );
         }
         if (actor.clothing_summary) {
+          const removedAcc =
+            !showIntimateDetails && Array.isArray(actor.removed_accessories)
+              ? actor.removed_accessories.filter(Boolean)
+              : [];
           return (
             <div className="flex items-start gap-2 text-xs leading-snug">
               <span className="w-14 shrink-0 text-gray-300 font-medium">
                 {t('scene.clothing_label', 'Attire')}
               </span>
-              <span className="min-w-0 flex-1 text-gray-200">
-                {actor.clothing_summary}
-              </span>
+              <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                <span className="text-gray-200">
+                  {formatClothingSummary(actor.clothing_summary, t)}
+                </span>
+                {removedAcc.map((slot) => (
+                  <span
+                    key={slot}
+                    className="hk-chip text-[11px] bg-amber-950/50 text-amber-200 border border-amber-600/45"
+                  >
+                    {t(`scene.removed_${slot}`, slot)}
+                  </span>
+                ))}
+              </div>
             </div>
           );
         }

@@ -322,6 +322,12 @@ def _handoff_enemy_to_scene_npcs(
             snap["name"] = str(payload["name"])
             snap["display_name"] = str(payload["name"])
             snap["is_proper_named"] = True
+            if payload.get("previous_enemy_title"):
+                snap["previous_enemy_title"] = str(payload["previous_enemy_title"])
+            if payload.get("original_enemy_name"):
+                snap["original_enemy_name"] = str(payload["original_enemy_name"])
+            if payload.get("role"):
+                snap["role_label"] = str(payload["role"])
             snap.setdefault("npc_identity", {})
             if isinstance(snap["npc_identity"], Mapping):
                 snap["npc_identity"] = {**dict(snap["npc_identity"]), "npc_id": npc_id}
@@ -457,6 +463,9 @@ def promote_enemy_to_npc(
         _upsert_lorebook_row(conn, session_id, payload)
 
     _handoff_enemy_to_scene_npcs(session, payload, pending=False)
+    _ret_notice = str(payload["notice"])
+    if not add_to_contacts:
+        _ret_notice = f"{name} is now recorded in your Codex archive (not added to contacts)."
     return {
         "npc_id": npc_id,
         "person_key": person_key,
@@ -467,7 +476,7 @@ def promote_enemy_to_npc(
         "turn_number": eff_turn,
         "contact": db.get_contact(session_id, npc_id) if add_to_contacts else None,
         "scene_npc": dict(payload["scene_npc"]),
-        "notice": str(payload["notice"]),
+        "notice": _ret_notice,
     }
 
 

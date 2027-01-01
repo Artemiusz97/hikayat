@@ -74,8 +74,10 @@ from .turn_actions import (
     classify_freeform_patron_intent,
     compute_tithe_status_for_contract,
     execute_pact_turn_intent,
+    match_hostile_patron_target,
     refresh_or_create_tithe_commitment_in_conn,
     resolve_patron_dwelling_link,
+    validate_pact_turn_intent_feasibility,
 )
 from .resolver import (
     BLACK_MARKET_ROTATION_IDS,
@@ -94,6 +96,7 @@ from .resolver import (
     get_available_patrons_for_context,
     has_companion_vault_sponsorship,
     resolve_pact_occult_calendar_resonance,
+    settle_post_social_intimate_pact_tithes,
     spawn_manifestation_exorcism_boss,
     spawn_wild_patron_boss,
 )

@@ -1311,9 +1311,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         if id(wp_char) in in_round_snaps:
             e_hp, e_thp, e_mp = in_round_snaps[id(wp_char)]
         else:
-            e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+            e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else s_hp))
             e_thp = max(0, int(wp_char.get("temp_hp") or 0))
-            e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+            e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else s_mp))
         heal_amt = max(0, int(player_heal_by_name.get(wp_name, 0) or 0))
         dmg_amt = max(0, int(player_damage_by_name.get(wp_name, 0) or 0))
         thp_diff = e_thp - s_thp
@@ -1917,9 +1917,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
         if l_cid not in vitals_ledger:
             continue
-        f_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+        f_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else _s_hp))
         f_thp = max(0, int(wp_char.get("temp_hp") or 0))
-        f_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+        f_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else _s_mp))
         cur_f = vitals_ledger[l_cid]
         if cur_f["end_hp"] != f_hp or cur_f["end_mp"] != f_mp or cur_f["end_temp_hp"] != f_thp:
             corr_thp = 0

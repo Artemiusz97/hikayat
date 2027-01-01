@@ -486,7 +486,8 @@ def extract_natural_dialogue_discoveries(
             for _d_nat in (_ip_nat.get("dislikes") or ()):
                 _sp_dn = _gps_nat(str(_d_nat))
                 if _sp_dn:
-                    _int_sources.append(("act_pref", [_sp_dn.name]))
+                    _cat_dn = "turn_off" if _sp_dn.domain == "dealbreakers" else "act_pref"
+                    _int_sources.append((_cat_dn, [_sp_dn.name]))
             for _h_nat in (_ip_nat.get("hard_limits") or ()):
                 _sp_hn = _gps_nat(str(_h_nat))
                 if _sp_hn:

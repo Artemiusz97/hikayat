@@ -889,7 +889,7 @@ def select_current_want(
         if effective_stage not in a_stages:
             continue
         tgt_st = effective_stage if effective_stage in a_stages else a_tgt
-        eff_sub = "aftercare" if tgt_st == "S6" else ("kiss" if tgt_st == "S2" else a_sub)
+        eff_sub = "aftercare" if tgt_st == "S6" else ("kiss" if (tgt_st == "S2" and aid != "self_pleasure") else a_sub)
         if aid in ("slow_sensual", "fast_urgent", "taking_charge", "rough_handling", "firm_rough_play") and tgt_st == "S5":
             eff_sub = "intercourse"
         _want_act_id = "rough_handling" if aid == "firm_rough_play" else aid

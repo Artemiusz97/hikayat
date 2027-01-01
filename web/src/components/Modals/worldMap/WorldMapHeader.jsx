@@ -10,7 +10,6 @@ const WorldMapHeader = ({
   titleId,
   isDrawer,
   mapData,
-  activeQuestDestinations,
   cleanCurrLoc,
   fullCurrLocTooltip,
   loading,
@@ -18,6 +17,7 @@ const WorldMapHeader = ({
   travelBlockedReason,
   legendOpen = false,
   onToggleLegend = null,
+  onJumpToCurrent = null,
   legendId = undefined,
   realmNames = null,
   roomDepth = null,
@@ -47,20 +47,21 @@ const WorldMapHeader = ({
         : cleanCurrLoc || t('atlas.unknown_area', 'Unknown Area');
   const resolvedTooltip =
     fullCurrLocTooltip || (rawLoc ? formatFullLocationPath(rawLoc) : '');
+  const jumpTitle = resolvedTooltip || t('atlas.jump_to_current', 'Jump to current location');
 
   return (
     <>
-      <header className={`hk-atlas-header ${isDrawer ? 'px-3.5 py-2.5' : 'px-4 sm:px-6 py-3.5'} border-b border-fantasy-border/40 flex items-start justify-between gap-2.5 shrink-0`}>
+      <header className={`hk-atlas-header ${isDrawer ? 'px-3.5 py-2.5' : 'px-4 sm:px-6 py-3'} border-b border-fantasy-border/25 flex items-start justify-between gap-2.5 shrink-0`}>
         <div className="flex items-start gap-2.5 min-w-0 flex-1">
           {!isDrawer && (
-            <div className="w-10 h-10 rounded-xl bg-fantasy-accent/15 border border-fantasy-accent/40 flex items-center justify-center text-fantasy-accent shrink-0 mt-0.5">
-              <Map size={20} aria-hidden="true" />
+            <div className="w-9 h-9 rounded-xl bg-fantasy-accent/15 border border-fantasy-accent/40 flex items-center justify-center text-fantasy-accent shrink-0 mt-0.5">
+              <Map size={18} aria-hidden="true" />
             </div>
           )}
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex items-center flex-wrap gap-2 min-w-0">
               <h2 id={titleId} className={`hk-atlas-heading font-rpg font-bold ${isDrawer ? 'text-sm' : 'text-base sm:text-lg'} text-gray-100 tracking-wide leading-snug break-words`}>
-                {t('atlas.title', 'World Atlas & Fast-Travel')}
+                {t('atlas.title', 'World Atlas')}
               </h2>
               {mapData?.show_realm_badge && mapData?.current_realm && (
                 <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cyan-950/70 text-cyan-200 border border-cyan-500/50 inline-flex items-center gap-1">
@@ -74,21 +75,28 @@ const WorldMapHeader = ({
                   )}
                 </span>
               )}
-              {activeQuestDestinations.length > 0 && (
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/45">
-                  {activeQuestDestinations.length === 1
-                    ? t('atlas.active_leads', { count: 1, defaultValue: '⭐ 1 Active Quest Lead' })
-                    : t('atlas.active_leads_plural', { count: activeQuestDestinations.length, defaultValue: `⭐ ${activeQuestDestinations.length} Active Quest Leads` })}
-                </span>
-              )}
             </div>
-            <p className={`${isDrawer ? 'text-xs' : 'text-sm'} text-gray-300 flex items-start gap-1.5 hk-atlas-prose min-w-0`} title={resolvedTooltip || undefined}>
-              <MapPin size={14} className="text-fantasy-accent shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="min-w-0 break-words leading-snug">
-                {!isDrawer && <span className="text-gray-400 mr-1.5">{t('atlas.current_position', 'Current Position:')}</span>}
-                <strong className="text-gray-100 font-semibold">{displayedCurrLoc}</strong>
-              </span>
-            </p>
+            {typeof onJumpToCurrent === 'function' ? (
+              <button
+                type="button"
+                onClick={onJumpToCurrent}
+                title={jumpTitle}
+                aria-label={`${displayedCurrLoc} — ${t('atlas.jump_to_current', 'Jump to current location')}`}
+                className={`${isDrawer ? 'text-xs' : 'text-sm'} text-gray-200 hover:text-fantasy-accent flex items-start gap-1.5 hk-atlas-prose min-w-0 text-left cursor-pointer group transition-colors`}
+              >
+                <MapPin size={14} className="text-fantasy-accent shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="min-w-0 break-words leading-snug font-medium underline-offset-2 group-hover:underline">
+                  {displayedCurrLoc}
+                </span>
+              </button>
+            ) : (
+              <p className={`${isDrawer ? 'text-xs' : 'text-sm'} text-gray-200 flex items-start gap-1.5 hk-atlas-prose min-w-0`} title={resolvedTooltip || undefined}>
+                <MapPin size={14} className="text-fantasy-accent shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="min-w-0 break-words leading-snug font-medium">
+                  {displayedCurrLoc}
+                </span>
+              </p>
+            )}
           </div>
         </div>
 

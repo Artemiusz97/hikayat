@@ -887,10 +887,17 @@ def _pick_node_for_anchor(
         ft = _choose_fact_type(unknown_kind, prof, cap_catalog, has_npc=require_npc)
         return prof, ft
 
+    npc_node_ids = {
+        str(n.get("node_id") or "").strip()
+        for n in (npc_unused + npc_reused)
+        if isinstance(n, Mapping) and n.get("node_id")
+    }
+
     # Pass 1: prefer unused (node_id, fact_type) pairs with NPC-bound capability
     if used_pairs:
         for node in ordered_nodes:
-            prof, ft = _pick_fact_for_node(node, require_npc=has_npc, avoid_used_pair=True)
+            _n_req_npc = bool(has_npc and str(node.get("node_id") or "").strip() in npc_node_ids)
+            prof, ft = _pick_fact_for_node(node, require_npc=_n_req_npc, avoid_used_pair=True)
             if ft is not None:
                 return node, prof, ft
         if has_npc:
@@ -901,7 +908,8 @@ def _pick_node_for_anchor(
 
     # Pass 2: standard match across ordered nodes (unused profiled -> unused fallback -> reused)
     for node in ordered_nodes:
-        prof, ft = _pick_fact_for_node(node, require_npc=has_npc, avoid_used_pair=False)
+        _n_req_npc = bool(has_npc and str(node.get("node_id") or "").strip() in npc_node_ids)
+        prof, ft = _pick_fact_for_node(node, require_npc=_n_req_npc, avoid_used_pair=False)
         if ft is not None:
             return node, prof, ft
 

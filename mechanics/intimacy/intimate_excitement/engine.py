@@ -834,10 +834,17 @@ def transition_intimacy_stage(
     if target_low == "slow_down" or reason_low == "slow_down":
         next_stage = _SLOW_DOWN_STAGE_LADDER.get(cur_stage, "S0")
         out["active_bid"] = None
+        if isinstance(out.get("partner_stages"), dict):
+            out["partner_stages"] = {
+                pk: _SLOW_DOWN_STAGE_LADDER.get(normalize_stage_code(pv, default=cur_stage), "S0")
+                for pk, pv in out["partner_stages"].items()
+            }
     elif target_low == "round_two" or reason_low == "round_two":
         next_stage = "S3" if target_low in ("round_two", "") else normalize_stage_code(target_stage, default="S3")
         out["round_number"] = max(1, int(out.get("round_number") or 1)) + 1
         out["active_bid"] = None
+        if isinstance(out.get("partner_stages"), dict):
+            out["partner_stages"] = {pk: next_stage for pk in out["partner_stages"]}
     else:
         cand_stage = normalize_stage_code(target_stage, default=cur_stage)
         if reason_low in ("custom_action", "promote", "auto_promote", "escalate"):
@@ -850,6 +857,8 @@ def transition_intimacy_stage(
             next_stage = cand_stage
         if next_stage in ("S0", "S6"):
             out["active_bid"] = None
+            if isinstance(out.get("partner_stages"), dict):
+                out["partner_stages"] = {pk: next_stage for pk in out["partner_stages"]}
 
     out["stage"] = next_stage
     out["stage_key"] = STAGE_KEY_MAP.get(next_stage, "social")
@@ -1951,7 +1960,17 @@ def compute_excitement_step(
         any_named_in_act = False
         scoped_acts: Dict[str, str] = {}
         partner_classifications: Dict[str, Dict[str, Any]] = {}
-        act_type = "self_pleasure_player"
+        if str(sub_intent or "").strip().lower() == "self_pleasure_player":
+            act_type = "self_pleasure_player"
+        else:
+            _solo_cls = classify_intimate_act(
+                action_str=action_str,
+                intimate_contact_str="",
+                player_name=player_name,
+                partner_name="",
+                narrative_str=narrative_str,
+            )
+            act_type = str(_solo_cls.get("act_type") or "none") if isinstance(_solo_cls, dict) else "none"
     else:
         _, primary_n_data, primary_contact = partner_actor_tuples[0]
         partner_name = partner_actor_tuples[0][0]
@@ -2080,9 +2099,28 @@ def compute_excitement_step(
                 flow_raw["partner_stages"] = p_stages_step
                 prev_flow_stage_step = flow_stage
                 _fallback_step_st = "S1" if had_existing_step else prev_flow_stage_step
+                _struct_tgt_toks = [t.strip().lower() for t in str(target_npc or "").split(",") if t.strip()]
+                _struct_tgt_match: Dict[str, bool] = {}
+                if _struct_tgt_toks and not any(t in ("all", "both", "everyone") for t in _struct_tgt_toks):
+                    _all_pn_low_st = [t[0].strip().lower() for t in partner_actor_tuples if t[0]]
+                    _matched_st_lows: set[str] = set()
+                    for _st_tok in _struct_tgt_toks:
+                        if _st_tok in _all_pn_low_st:
+                            _matched_st_lows.add(_st_tok)
+                        elif len(_st_tok) >= 3:
+                            _fm_st = [pn for pn in _all_pn_low_st if (pn.split() or [""])[0] == _st_tok]
+                            if len(_fm_st) == 1:
+                                _matched_st_lows.add(_fm_st[0])
+                    if _matched_st_lows:
+                        for _pn_m, _, _ in partner_actor_tuples:
+                            _struct_tgt_match[_pn_m] = _pn_m.strip().lower() in _matched_st_lows
+                _has_struct_tgt = bool(_struct_tgt_match)
                 for _pn_st, _, _ in partner_actor_tuples:
                     _pn_st_l = _pn_st.strip().lower()
-                    _is_tgt_st = named_in_act.get(_pn_st, False) if any_named_in_act else True
+                    if _has_struct_tgt:
+                        _is_tgt_st = _struct_tgt_match.get(_pn_st, False)
+                    else:
+                        _is_tgt_st = named_in_act.get(_pn_st, False) if any_named_in_act else True
                     if _pn_st_l in p_stages_step and str(p_stages_step[_pn_st_l] or "").strip():
                         _cur_p_st = normalize_stage_code(p_stages_step[_pn_st_l], default="S0")
                     else:
@@ -2125,7 +2163,11 @@ def compute_excitement_step(
     )
 
     player_stimulated = (
-        True
+        bool(
+            (eff_succeeded or eff_check_tier == "partial_success" or is_clumsy_act_switch)
+            and act_type != "none"
+            and not any_dislike_refused_pre
+        )
         if (solo_mode or act_type == "self_pleasure_player")
         else any(cl["player_stimulated"] for cl in partner_classifications.values())
     )

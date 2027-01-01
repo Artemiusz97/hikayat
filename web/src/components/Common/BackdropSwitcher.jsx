@@ -9,7 +9,13 @@ import {
   resolveAutoBackdropId,
 } from '../../theme/backgrounds';
 import { useOptionalTheme } from '../../theme/ThemeProvider';
-import { useUiPreferences } from '../../theme/UiPreferencesProvider';
+import {
+  DEFAULT_BACKDROP_SCRIM_INTENSITY,
+  MAX_BACKDROP_SCRIM_INTENSITY,
+  MIN_BACKDROP_SCRIM_INTENSITY,
+  useUiPreferences,
+} from '../../theme/UiPreferencesProvider';
+import { SettingSliderRow } from '../Modals/settings/SettingsPrimitives';
 import AnchoredPopover from './AnchoredPopover';
 
 /** Full background image picker (used inside Settings and the header popover). */
@@ -28,6 +34,8 @@ export const BackdropGrid = ({
     illustratedBackdrops,
     setIllustratedBackdrops,
     selectBackdrop,
+    backdropScrimIntensity,
+    setBackdropScrimIntensity,
   } = useUiPreferences();
   const groupHeadingPrefix = useId();
 
@@ -124,6 +132,33 @@ export const BackdropGrid = ({
               aria-hidden="true"
             />
           </button>
+        )}
+
+        {illustratedBackdrops && (
+          <div className="pt-2.5 border-t border-fantasy-border/40">
+            <SettingSliderRow
+              testId="backdrop-scrim-slider"
+              title={t('backdrop.scrim_intensity', 'Scrim & Theme Tint')}
+              value={backdropScrimIntensity}
+              displayValue={
+                backdropScrimIntensity === 0
+                  ? t('backdrop.scrim_off', 'Off')
+                  : `${backdropScrimIntensity}%`
+              }
+              min={MIN_BACKDROP_SCRIM_INTENSITY}
+              max={MAX_BACKDROP_SCRIM_INTENSITY}
+              step={1}
+              showReset={backdropScrimIntensity !== DEFAULT_BACKDROP_SCRIM_INTENSITY}
+              resetLabel={t('settings.reset_default', 'Reset')}
+              onReset={() => setBackdropScrimIntensity(DEFAULT_BACKDROP_SCRIM_INTENSITY)}
+              onChange={(e) => setBackdropScrimIntensity(Number(e.target.value))}
+              labels={[
+                t('backdrop.scrim_off', 'Off'),
+                t('backdrop.scrim_subtle', 'Subtle'),
+                t('backdrop.scrim_default', 'Default'),
+              ]}
+            />
+          </div>
         )}
       </div>
 

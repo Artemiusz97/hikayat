@@ -200,10 +200,12 @@ export const SettingSliderRow = ({
   dimmed = false,
   labels = null,
   className = '',
+  testId = undefined,
 }) => {
   const inputId = useId();
   return (
     <div
+      data-testid={testId}
       className={`space-y-1.5 ${dimmed ? 'opacity-65' : ''} ${className}`.trim()}
     >
       <div className="flex items-center justify-between gap-2">
@@ -243,6 +245,7 @@ export const SettingSliderRow = ({
         value={value}
         disabled={disabled}
         aria-label={title}
+        aria-valuetext={displayValue}
         onChange={onChange}
         style={{
           '--attr-min': min,

@@ -727,17 +727,6 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
             sanitized_npcs = _sanitize_npcs_list(session_id, current_npcs)
             fields["current_npcs_json"] = json.dumps(sanitized_npcs, default=_json_dataclass_default)
             try:
-                enemy_set = set()
-                raw_enemies = nearby_enemies if isinstance(nearby_enemies, list) else []
-                for en in raw_enemies:
-                    en_name = str(en.get("name") if isinstance(en, dict) else en or "").strip().lower()
-                    if en_name:
-                        enemy_set.add(en_name)
-                scene_met_names = []
-                for sn in (sanitized_npcs or []):
-                    sn_name = str(sn.get("name") if isinstance(sn, dict) else sn or "").strip()
-                    if sn_name and sn_name.lower() != "none" and sn_name.lower() not in enemy_set:
-                        scene_met_names.append(sn_name)
                 hit_ex, cached_ex = uow_cache_get(("session_extra_dict", int(session_id)), conn=conn)
                 if hit_ex and isinstance(cached_ex, dict):
                     ex_dict = uow_fast_copy(cached_ex)
@@ -751,14 +740,41 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
                             ex_dict = json.loads(ex_row["extra_json"])
                         except Exception:
                             ex_dict = {}
+                from mechanics.combat.simulation_room import is_combat_sim_node_id
+                from mechanics.intimacy.desire_room import is_desire_room_node_id
+
+                _in_sandbox_scene = bool(
+                    ex_dict.get("in_desire_room")
+                    or ex_dict.get("in_combat_sim")
+                    or is_desire_room_node_id(current_node_id)
+                    or is_combat_sim_node_id(current_node_id)
+                )
                 is_fresh_opening = isinstance(history, list) and len(history) == 0
                 old_prev_met = list(ex_dict.get("met_npc_names") or [])
                 prev_met = [] if is_fresh_opening else list(old_prev_met)
-                seen_low = {str(m).strip().lower() for m in prev_met if isinstance(m, str) and m.strip()}
-                for sm in scene_met_names:
-                    if sm.lower() not in seen_low:
-                        prev_met.append(sm)
-                        seen_low.add(sm.lower())
+                if not _in_sandbox_scene:
+                    enemy_set = set()
+                    raw_enemies = nearby_enemies if isinstance(nearby_enemies, list) else []
+                    for en in raw_enemies:
+                        en_name = str(en.get("name") if isinstance(en, dict) else en or "").strip().lower()
+                        if en_name:
+                            enemy_set.add(en_name)
+                    scene_met_names = []
+                    for sn in (sanitized_npcs or []):
+                        if isinstance(sn, dict) and (
+                            sn.get("is_desire_room_partner")
+                            or sn.get("is_desire_room_bystander")
+                            or str(sn.get("npc_id") or "").strip().lower().startswith("desire_")
+                        ):
+                            continue
+                        sn_name = str(sn.get("name") if isinstance(sn, dict) else sn or "").strip()
+                        if sn_name and sn_name.lower() != "none" and sn_name.lower() not in enemy_set:
+                            scene_met_names.append(sn_name)
+                    seen_low = {str(m).strip().lower() for m in prev_met if isinstance(m, str) and m.strip()}
+                    for sm in scene_met_names:
+                        if sm.lower() not in seen_low:
+                            prev_met.append(sm)
+                            seen_low.add(sm.lower())
                 if is_fresh_opening or prev_met != old_prev_met:
                     ex_dict["met_npc_names"] = prev_met
                     fields["extra_json"] = json.dumps(ex_dict, default=str)

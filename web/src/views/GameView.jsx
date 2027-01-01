@@ -90,7 +90,7 @@ import {
 } from '../utils/calendarFormat';
 import GameTopLeftControls from './GameTopLeftControls';
 import GameLeftDrawerContent from './GameLeftDrawerContent';
-import GameHeaderBar from './GameHeaderBar';
+import GameHeaderBar, { HeaderHamburgerMenu } from './GameHeaderBar';
 import GameViewModals from './GameViewModals';
 
 const DockedPhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
@@ -149,6 +149,7 @@ const GameView = ({
     setReadingMode,
     acrylicMode,
     cycleAcrylicMode,
+    hudLayoutStyle,
     rollRevealAnimation,
     proseEntityLinks,
     hotkeysEnabled,
@@ -1183,6 +1184,14 @@ const GameView = ({
     onOpenWeather: () => ui.setWeatherModalOpen(true),
   };
 
+  const desktopHamburgerMenu = (
+    <HeaderHamburgerMenu
+      menuItems={menuItems}
+      menuHeaderSlot={menuHeaderSlot}
+      align="start"
+    />
+  );
+
   const renderDockedPhoneContent = () => (
     <LazyMount open={true}>
       <DockedPhoneModal
@@ -1335,7 +1344,10 @@ const GameView = ({
       className="w-full min-w-0 bg-transparent overflow-hidden font-sans"
     >
       {isDesktop ? (
-        <div className="h-full w-full p-3 flex gap-3 min-w-0 overflow-hidden relative">
+        <div
+          data-hud-style={hudLayoutStyle}
+          className="h-full w-full p-3 flex gap-3 min-w-0 overflow-hidden relative"
+        >
           {ui.isZenDesktop && (
             <MotionButton
               data-testid="zen-exit-pill"
@@ -1352,8 +1364,19 @@ const GameView = ({
             <div className="relative flex-1 min-h-0 flex min-w-0 pointer-events-none">
               {!ui.isZenDesktop && (
                 <div className="pointer-events-none absolute inset-y-0 left-0 z-20 flex flex-col gap-2.5 min-h-0 max-w-full">
-                  <div className="shrink-0 pointer-events-auto w-fit max-w-[max(var(--hk-right-rail-w),calc(50vw_-_23rem_-_1.75rem))]">
-                    <GameTopLeftControls {...topLeftControlsProps} />
+                  <div
+                    className={
+                      hudLayoutStyle === 'style_2'
+                        ? 'shrink-0 pointer-events-auto w-fit max-w-[max(var(--hk-right-rail-w),calc(50vw_-_23rem_-_1.75rem))]'
+                        : 'shrink-0 pointer-events-auto w-fit'
+                    }
+                  >
+                    <GameTopLeftControls
+                      {...topLeftControlsProps}
+                      group={hudLayoutStyle === 'style_2' ? 'all' : 'nav'}
+                      leadingSlot={desktopHamburgerMenu}
+                      testId="hud-top-left-controls"
+                    />
                   </div>
 
                   <AnimatePresence>
@@ -1383,6 +1406,18 @@ const GameView = ({
                     : 'pl-[calc(min(var(--hk-right-rail-w),20rem)+0.75rem)]'
                 }`}
               >
+                {!ui.isZenDesktop && hudLayoutStyle === 'style_3' && (
+                  <div
+                    data-testid="hud-center-telemetry"
+                    className="w-full max-w-[46rem] mb-2.5 flex justify-center pointer-events-auto shrink-0"
+                  >
+                    <GameTopLeftControls
+                      {...topLeftControlsProps}
+                      group="telemetry"
+                      className="justify-center"
+                    />
+                  </div>
+                )}
                 <GuestNudgeBanner
                   user={user}
                   onOpenAccountSettings={() => ui.openSettings('account')}
@@ -1405,7 +1440,11 @@ const GameView = ({
                       name: resolvedSceneNpcProfile.npc?.name || ui.inspectedSceneNpc,
                       defaultValue: `${resolvedSceneNpcProfile.npc?.name || ui.inspectedSceneNpc} Profile`,
                     })}
-                    className="pointer-events-auto absolute top-[3.125rem] right-0 z-20 w-[clamp(21rem,24vw,26rem)] max-w-[calc(100%-1rem)] max-h-[calc(100%-3.125rem)] flex flex-col overflow-hidden"
+                    className={`pointer-events-auto absolute right-0 z-20 w-[clamp(21rem,24vw,26rem)] max-w-[calc(100%-1rem)] flex flex-col overflow-hidden ${
+                      hudLayoutStyle === 'style_1'
+                        ? 'top-[3.125rem] max-h-[calc(100%-3.125rem)]'
+                        : 'top-0 max-h-full'
+                    }`}
                   >
                     <NpcProfileSideCard
                       profile={resolvedSceneNpcProfile}
@@ -1527,12 +1566,11 @@ const GameView = ({
             >
               <GameHeaderBar
                 variant="desktop"
+                hudLayoutStyle={hudLayoutStyle}
                 isUltrawide={isUltrawide}
                 isPhoneDockedMode={ui.isPhoneDockedMode}
                 rightRailTab={ui.rightRailTab}
                 setRightRailTab={ui.setRightRailTab}
-                menuItems={menuItems}
-                menuHeaderSlot={menuHeaderSlot}
                 topLeftControlsProps={topLeftControlsProps}
               />
 

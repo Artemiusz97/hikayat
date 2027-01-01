@@ -373,9 +373,11 @@ const PhonePlannerApp = ({
                     ? `–${formatClockTime(endMinVal, clockFormat)}`
                     : ''
                 }`
-              : appt.scheduled_day
-                ? schedDayLabel
-                : t('phone.planner.open_obligation', 'Open Obligation');
+              : appt.time_window_label || appt.due_label
+                ? appt.time_window_label || appt.due_label
+                : appt.scheduled_day
+                  ? schedDayLabel
+                  : t('phone.planner.open_obligation', 'Open Obligation');
 
             return (
               <div key={cId || i} className="hk-phone-row py-3 px-1 space-y-2">

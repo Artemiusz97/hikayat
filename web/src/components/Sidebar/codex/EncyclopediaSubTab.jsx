@@ -153,8 +153,12 @@ const EncyclopediaSubTab = ({
   }, [codexEntries, traditionFilter, stageFilter, qNorm, scenario, t]);
 
   const filteredFieldLog = useMemo(() => {
-    if (!qNorm) return fieldLog;
-    return fieldLog.filter((item) => {
+    const indexed = fieldLog.map((item, idx) => ({
+      ...item,
+      _logKey: `${item.blueprint_id || item.name || idx}-${idx}`,
+    }));
+    if (!qNorm) return indexed;
+    return indexed.filter((item) => {
       const hay = [item.name, item.public_name, item.location, item.status, item.codex_id]
         .filter(Boolean)
         .join(' ')
@@ -164,8 +168,12 @@ const EncyclopediaSubTab = ({
   }, [fieldLog, qNorm]);
 
   const filteredVaultLog = useMemo(() => {
-    if (!qNorm) return vaultLog;
-    return vaultLog.filter((item) => {
+    const indexed = vaultLog.map((item, i) => ({
+      ...item,
+      _vaultKey: `${item.incursion_id || item.entity_name || i}-${i}`,
+    }));
+    if (!qNorm) return indexed;
+    return indexed.filter((item) => {
       const hay = [
         item.entity_name,
         item.name,
@@ -745,7 +753,7 @@ const EncyclopediaSubTab = ({
               </div>
             ) : (
               filteredVaultLog.map((v, i) => {
-                const vKey = `${v.incursion_id || v.entity_name || i}-${i}`;
+                const vKey = v._vaultKey || `${v.incursion_id || v.entity_name || i}-${i}`;
                 const rowKey = `vault:${vKey}`;
                 const isExpanded = expandedId === rowKey;
                 const title = v.entity_name || v.name || t('codex.sealed_anomaly', 'Sealed Anomaly');
@@ -837,7 +845,7 @@ const EncyclopediaSubTab = ({
               </div>
             ) : (
               filteredFieldLog.map((log, idx) => {
-                const lKey = `${log.blueprint_id || log.name || idx}-${idx}`;
+                const lKey = log._logKey || `${log.blueprint_id || log.name || idx}-${idx}`;
                 const rowKey = `field_log:${lKey}`;
                 const isExpanded = expandedId === rowKey;
                 const title = log.is_disguised

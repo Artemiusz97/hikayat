@@ -152,3 +152,26 @@ export const formatStatusEffectChip = (rawStatus, t) => {
   if (low === 'exhausted') return translate('scene.status_exhausted', 'Exhausted');
   return txt;
 };
+
+export const formatClothingSummary = (rawSummary, t) => {
+  const txt = String(rawSummary || '').trim();
+  if (!txt) return '';
+  const translate = typeof t === 'function' ? t : (_k, fb) => fb;
+  const knownBadges = [
+    ['Fully Clothed', 'scene.clothing_summary_fully_clothed'],
+    ['Disheveled', 'scene.clothing_summary_disheveled'],
+    ['Underwear Only', 'scene.clothing_summary_underwear_only'],
+    ['Topless', 'scene.clothing_summary_topless'],
+    ['Shirtless', 'scene.clothing_summary_shirtless'],
+    ['Bottomless', 'scene.clothing_summary_bottomless'],
+    ['Fully Naked', 'scene.clothing_summary_fully_naked'],
+  ];
+  const low = txt.toLowerCase();
+  for (const [enLabel, i18nKey] of knownBadges) {
+    if (low.startsWith(enLabel.toLowerCase())) {
+      const suffix = txt.slice(enLabel.length);
+      return `${translate(i18nKey, enLabel)}${suffix}`;
+    }
+  }
+  return txt;
+};

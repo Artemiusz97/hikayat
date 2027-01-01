@@ -80,6 +80,89 @@ const CharacterSheet = ({
   const [savingApp, setSavingApp] = useState(false);
   const [wardsOpen, setWardsOpen] = useState(true);
   const [highlightedSpellKey, setHighlightedSpellKey] = useState(null);
+  const pinQueueRef = useRef(Promise.resolve());
+  const pinPendingCountRef = useRef(0);
+  const [pinBusyId, setPinBusyId] = useState(null);
+
+  const serverPinnedSpellIds = useMemo(() => {
+    const out = [];
+    const seen = new Set();
+    const pushId = (val) => {
+      const clean = String(val || '').trim().toLowerCase();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    };
+    const rawProg = character?.skill_progress || character?.extra?.skill_progress;
+    let prog = {};
+    if (rawProg && typeof rawProg === 'object') prog = rawProg;
+    else if (typeof rawProg === 'string') {
+      try { prog = JSON.parse(rawProg) || {}; } catch { prog = {}; }
+    }
+    if (Array.isArray(character?.pinned_spells)) character.pinned_spells.forEach(pushId);
+    if (Array.isArray(prog.pinned_spells)) prog.pinned_spells.forEach(pushId);
+    (Array.isArray(character?.learned_spells) ? character.learned_spells : []).forEach((sp) => {
+      if (sp?.is_pinned) pushId(sp.id || sp.spell_id);
+    });
+    return out;
+  }, [character]);
+
+  const [pinnedSpellIds, setPinnedSpellIds] = useState(serverPinnedSpellIds);
+  const pinnedSpellIdsRef = useRef(serverPinnedSpellIds);
+  pinnedSpellIdsRef.current = pinnedSpellIds;
+
+  useEffect(() => {
+    if (pinPendingCountRef.current === 0) {
+      setPinnedSpellIds(serverPinnedSpellIds);
+    }
+  }, [serverPinnedSpellIds]);
+
+  const handleToggleSpellPin = useCallback((spellId) => {
+    const cleanId = String(spellId || '').trim().toLowerCase();
+    if (!cleanId || !character?.user_id) return Promise.resolve();
+    const prevPins = pinnedSpellIdsRef.current;
+    const nextPins = prevPins.includes(cleanId)
+      ? prevPins.filter((id) => id !== cleanId)
+      : [cleanId, ...prevPins];
+    pinnedSpellIdsRef.current = nextPins;
+    setPinnedSpellIds(nextPins);
+    setPinBusyId(cleanId);
+    pinPendingCountRef.current += 1;
+
+    const uid = character.user_id;
+    const sid = session?.id ?? null;
+    const cid = character?.id ?? null;
+
+    pinQueueRef.current = pinQueueRef.current
+      .then(async () => {
+        try {
+          const res = await apiCall(`/api/character/${uid}/spells/pin`, {
+            method: 'POST',
+            body: JSON.stringify({
+              pinned_spells: nextPins,
+              session_id: sid,
+              character_id: cid,
+            }),
+          });
+          if (Array.isArray(res?.pinned_spells) && pinPendingCountRef.current === 1) {
+            const synced = res.pinned_spells.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean);
+            pinnedSpellIdsRef.current = synced;
+            setPinnedSpellIds(synced);
+          }
+          await onRefreshCharacter?.();
+        } catch {
+          if (pinPendingCountRef.current === 1) {
+            pinnedSpellIdsRef.current = prevPins;
+            setPinnedSpellIds(prevPins);
+          }
+        } finally {
+          pinPendingCountRef.current = Math.max(0, pinPendingCountRef.current - 1);
+          if (pinPendingCountRef.current === 0) setPinBusyId(null);
+        }
+      });
+    return pinQueueRef.current;
+  }, [character?.user_id, character?.id, session?.id, onRefreshCharacter]);
 
   const isMale = isMaleGender(character?.gender);
   const isFemale = isFemaleGender(character?.gender);
@@ -591,6 +674,9 @@ const CharacterSheet = ({
             processingTurn={processingTurn}
             highlightedSpellKey={highlightedSpellKey}
             spellCardRefs={spellCardRefs}
+            pinnedIdsOverride={pinnedSpellIds}
+            pinBusyIdOverride={pinBusyId}
+            onTogglePinOverride={handleToggleSpellPin}
           />
         )}
       </div>

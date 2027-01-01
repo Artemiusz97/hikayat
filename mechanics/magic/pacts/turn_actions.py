@@ -274,11 +274,12 @@ def build_patron_dialogue_choices(
     eff_app_state = ov_state or str(appraisal.get("state") or "neutral")
     ex_holder = str(patron_npc.get("exclusive_tier3_holder") or "")
 
+    _inq_stat = syn_stat if syn_stat in ("STR", "PER", "END", "CHA", "INT", "AGI", "LUK") else "CHA"
     choices: List[Dict[str, Any]] = [
         {
             "label": f"Ask {name} about its origin and true nature",
-            "stat": "NONE",
-            "requirement": 0,
+            "stat": "INT",
+            "requirement": 5,
             "mp_cost": 0,
             "intent": "dialogue_reply",
             "target_npc": name,
@@ -287,8 +288,8 @@ def build_patron_dialogue_choices(
         },
         {
             "label": f"Ask {name} to name its covenant terms and taboo",
-            "stat": "NONE",
-            "requirement": 0,
+            "stat": "PER",
+            "requirement": 5,
             "mp_cost": 0,
             "intent": "dialogue_reply",
             "target_npc": name,
@@ -300,8 +301,8 @@ def build_patron_dialogue_choices(
     if is_bound:
         choices.append({
             "label": f"Ask {name} for an occult omen on your current leads",
-            "stat": "NONE",
-            "requirement": 0,
+            "stat": _inq_stat,
+            "requirement": 6,
             "mp_cost": 0,
             "intent": "dialogue_reply",
             "target_npc": name,
@@ -652,6 +653,93 @@ def classify_freeform_patron_intent(
     return None
 
 
+_SCENERY_WORDS = frozenset({
+    "wall", "walls", "door", "doors", "floor", "ground", "ceiling", "roof",
+    "window", "windows", "table", "chair", "crate", "crates", "box", "boxes",
+    "pillar", "column", "lock", "gate", "barricade", "air", "sky", "stone",
+    "desk", "locker", "tree", "bush", "mirror", "clock", "bell", "pipe",
+})
+_GENERIC_PATRON_WORDS = frozenset({"patron", "entity", "anomaly", "specimen", "ward-glass", "containment glass", "glass"})
+_HOSTILE_PATRON_VERB_RE = re.compile(
+    r"\b(?:attack|strike|slash|shoot|stab|kill|hit|punch|assault|ambush|smash|shatter)\b",
+    re.IGNORECASE,
+)
+
+
+def match_hostile_patron_target(
+    text: str,
+    present_patron_npcs: Sequence[Mapping[str, Any]],
+) -> Optional[Mapping[str, Any]]:
+    """Return the targeted Patron NPC only when a hostile action explicitly references that Patron."""
+    raw = str(text or "").strip()
+    low = raw.lower()
+    if not low or not present_patron_npcs or not _HOSTILE_PATRON_VERB_RE.search(low):
+        return None
+    for pn in present_patron_npcs:
+        pn_nm = str(pn.get("name") or "").strip().lower()
+        if pn_nm and pn_nm in low:
+            return pn
+    for pn in present_patron_npcs:
+        pn_nm = str(pn.get("name") or "").strip().lower()
+        tokens = [
+            tok for tok in re.split(r"[^a-z0-9]+", pn_nm)
+            if len(tok) >= 4 and tok not in _SCENERY_WORDS and tok not in ("the", "from", "with", "that", "this")
+        ]
+        if any(re.search(rf"\b{re.escape(tok)}\b", low) for tok in tokens):
+            return pn
+    if any(re.search(rf"\b{re.escape(kw)}\b", low) for kw in _GENERIC_PATRON_WORDS):
+        if len(present_patron_npcs) == 1:
+            return present_patron_npcs[0]
+        # Prefer containment chamber glass target when multiple patrons are present and glass is named
+        if "glass" in low:
+            glass_pn = next((p for p in present_patron_npcs if p.get("is_containment_chamber")), None)
+            if glass_pn is not None:
+                return glass_pn
+    return None
+
+
+def _fulfill_pact_commitments_for_patron_in_conn(
+    conn: sqlite3.Connection,
+    session_id: int,
+    patron_id: str,
+    patron_name: str,
+    *,
+    contract_key: str = "",
+    exclude_key: str = "",
+) -> int:
+    """Mark active/pending `pact_blood_debt` and `pact_tithe` obligations fulfilled for a patron."""
+    now = time.time()
+    target_key = patron_name.lower().replace(" ", "_")
+    cnt = 0
+    rows = conn.execute(
+        """SELECT id, commitment_key, metadata_json, target_entity, status
+           FROM commitments_ledger
+           WHERE session_id = ? AND status IN ('active', 'pending')""",
+        (int(session_id),),
+    ).fetchall()
+    for r in rows:
+        row_ck = str(r["commitment_key"] or "")
+        if exclude_key and row_ck == exclude_key:
+            continue
+        try:
+            meta = json.loads(r["metadata_json"] or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        if meta.get("subtype") not in ("pact_blood_debt", "pact_tithe"):
+            continue
+        if (
+            (contract_key and str(meta.get("contract_key") or "") == contract_key)
+            or str(meta.get("patron_id") or "") == str(patron_id)
+            or str(r["target_entity"] or "").lower() == target_key
+        ):
+            conn.execute(
+                "UPDATE commitments_ledger SET status = 'fulfilled', updated_at = ? WHERE id = ?",
+                (now, r["id"]),
+            )
+            cnt += 1
+    return cnt
+
+
 def refresh_or_create_tithe_commitment_in_conn(
     conn: sqlite3.Connection,
     session_id: int,
@@ -665,53 +753,242 @@ def refresh_or_create_tithe_commitment_in_conn(
 ) -> None:
     """Keep recurring `pact_tithe` rows synced in `commitments_ledger` for the Agenda tab."""
     next_day = tithe_schedule.get("next_due_day")
+    c_key = f"pact_tithe_{int(session_id)}_{patron_id}_{int(next_day)}" if next_day else ""
+    _fulfill_pact_commitments_for_patron_in_conn(
+        conn,
+        session_id,
+        patron_id,
+        patron_name,
+        contract_key=contract_key,
+        exclude_key=c_key,
+    )
     if not next_day:
         return
     now = time.time()
     target_key = patron_name.lower().replace(" ", "_")
     desc = f"Offer {tithe_schedule.get('label', 'tribute')} to {patron_name} before Day {int(next_day)}."
-    rows = conn.execute(
-        "SELECT id, metadata_json, target_entity, status FROM commitments_ledger WHERE session_id = ? AND status = 'active'",
-        (int(session_id),),
-    ).fetchall()
-    for r in rows:
-        try:
-            meta = json.loads(r["metadata_json"] or "{}")
-        except (TypeError, ValueError):
-            meta = {}
-        if meta.get("subtype") in ("pact_blood_debt", "pact_tithe") and (
-            meta.get("patron_id") == patron_id or str(r["target_entity"] or "").lower() == target_key
-        ):
-            conn.execute(
-                "UPDATE commitments_ledger SET status = 'fulfilled', updated_at = ? WHERE id = ?",
-                (now, r["id"]),
-            )
     new_meta = {
         "subtype": "pact_tithe",
         "patron_id": patron_id,
         "contract_key": contract_key,
         "holder_id": str(user_id),
     }
-    c_key = f"pact_tithe_{int(session_id)}_{patron_id}_{int(next_day)}"
-    conn.execute(
-        """INSERT INTO commitments_ledger (
-               session_id, commitment_key, commitment_type, source_entity, target_entity,
-               title, description, scheduled_day, start_minute, end_minute,
-               status, origin, metadata_json, turn_created, created_at, updated_at
-           ) VALUES (?, ?, 'promise', 'player', ?, ?, ?, ?, 0, 1439, 'active', 'in_person', ?, ?, ?, ?)""",
-        (
-            int(session_id),
-            c_key,
-            target_key,
-            f"{patron_name} Tithe",
-            desc,
-            int(next_day),
-            json.dumps(new_meta),
-            int(turn_number),
-            now,
-            now,
-        ),
+    existing_row = conn.execute(
+        "SELECT id FROM commitments_ledger WHERE session_id = ? AND commitment_key = ? LIMIT 1",
+        (int(session_id), c_key),
+    ).fetchone()
+    if existing_row is not None:
+        conn.execute(
+            """UPDATE commitments_ledger
+               SET status = 'active',
+                   target_entity = ?,
+                   title = ?,
+                   description = ?,
+                   scheduled_day = ?,
+                   metadata_json = ?,
+                   turn_created = ?,
+                   updated_at = ?
+               WHERE id = ?""",
+            (
+                target_key,
+                f"{patron_name} Tithe",
+                desc,
+                int(next_day),
+                json.dumps(new_meta),
+                int(turn_number),
+                now,
+                existing_row["id"] if isinstance(existing_row, Mapping) else existing_row[0],
+            ),
+        )
+    else:
+        conn.execute(
+            """INSERT INTO commitments_ledger (
+                   session_id, commitment_key, commitment_type, source_entity, target_entity,
+                   title, description, scheduled_day, start_minute, end_minute,
+                   status, origin, metadata_json, turn_created, created_at, updated_at
+               ) VALUES (?, ?, 'promise', 'player', ?, ?, ?, ?, 0, 1439, 'active', 'in_person', ?, ?, ?, ?)""",
+            (
+                int(session_id),
+                c_key,
+                target_key,
+                f"{patron_name} Tithe",
+                desc,
+                int(next_day),
+                json.dumps(new_meta),
+                int(turn_number),
+                now,
+                now,
+            ),
+        )
+
+
+def _is_patron_present_for_turn_action(
+    session: Mapping[str, Any],
+    patron_id: str,
+) -> bool:
+    from .encounters import is_patron_entity_actor
+    for n in (session.get("current_npcs") or ()):
+        if isinstance(n, Mapping) and is_patron_entity_actor(n) and str(n.get("patron_id") or "").strip() == patron_id:
+            return True
+    ast = session.get("_active_astral_patron")
+    if isinstance(ast, Mapping) and str(ast.get("patron_id") or "").strip() == patron_id:
+        return True
+    return False
+
+
+def _is_at_shrine_or_clinic(session: Mapping[str, Any]) -> bool:
+    loc_corpus = " ".join(
+        str(session.get(k) or "") for k in ("current_node_id", "current_location", "location", "focal_point")
+    ).strip().lower()
+    return any(
+        k in loc_corpus
+        for k in ("shrine", "temple", "pagoda", "sanctuary", "clinic", "hospital", "infirmary", "medical", "containment", "altar")
     )
+
+
+def validate_pact_turn_intent_feasibility(
+    action: Mapping[str, Any],
+    session: Mapping[str, Any] | None,
+    char: Mapping[str, Any] | None,
+    *,
+    scenario_or_key: Any = None,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Tuple[bool, str, str]:
+    """Read-only feasibility check for pact intents. Returns `(ok, outcome_kind, reason)`."""
+    if not isinstance(action, Mapping):
+        return (False, "invalid", "Invalid pact action.")
+    sess = session if isinstance(session, Mapping) else {}
+    ch = char if isinstance(char, Mapping) else {}
+    intent = str(action.get("intent") or "").strip().lower()
+    pid = str(action.get("patron_id") or "").strip()
+    scen_key = str(scenario_or_key or sess.get("scenario") or ch.get("scenario") or "")
+    sid = int(sess.get("id") or 0)
+    uid = int(ch.get("user_id") or sess.get("host_user_id") or 0)
+    contained = list(sess.get("contained_anomalies_log") or ())
+    patron = get_patron_by_id(pid, scenario_or_key=scen_key, contained_records=contained) if pid else None
+    if not patron or not is_patron_allowed_in_scenario(patron, scen_key):
+        return (False, "unreachable", "That entity is unreachable here.")
+
+    active_pacts = list(ch.get("active_pacts") or ())
+    if not active_pacts and sid and uid:
+        active_pacts = db.get_player_active_pacts(sid, uid, conn=conn) or []
+    cur_row = next((r for r in active_pacts if isinstance(r, Mapping) and str(r.get("patron_id") or "") == pid), None)
+    enemies_alive = [e for e in (sess.get("nearby_enemies") or ()) if isinstance(e, Mapping) and int(e.get("hp", 0) or 0) > 0]
+
+    if intent == "pact_haggle":
+        if not _is_patron_present_for_turn_action(sess, pid):
+            return (False, "not_present", "The entity is not present to bargain with.")
+        if _has_haggled_patron(sess, pid):
+            return (False, "already_haggled", "Already bargained with this entity.")
+        return (True, "haggle", "")
+
+    if intent == "pact_commune":
+        if cur_row is None:
+            return (False, "not_bound", "No active covenant with this entity.")
+        if enemies_alive:
+            return (False, "in_combat", "Cannot commune during active combat.")
+        w_nodes = db.get_session_world_nodes(sid, conn=conn) if sid else []
+        d_link = resolve_patron_dwelling_link(pid, w_nodes or [], scenario_or_key=scen_key)
+        inv = db.get_inventory(uid, char=dict(ch) if ch else None, session_id=sid or None) if uid else []
+        cult_disc = False
+        try:
+            from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
+            f_st = get_anomalous_faction_state(sid, uid, persist_db=False) if sid and uid else {}
+            cult_disc = bool(faction_bonus_active("cult_faction", f_st))
+        except Exception:
+            cult_disc = False
+        t_stat = compute_tithe_status_for_contract(
+            cur_row, patron, sess, ch,
+            inventory=inv, cult_discount_active=cult_disc, dwelling_link=d_link,
+        )
+        if not t_stat["venue_eligible"]:
+            return (False, "wrong_venue", str(t_stat.get("commune_blocked_reason") or "Ineligible communion venue."))
+        if t_stat["needs_tribute"] and not t_stat["matching_inventory_item"] and not t_stat["can_afford_credits"]:
+            return (False, "insufficient_tribute", str(t_stat.get("commune_blocked_reason") or "Insufficient tribute."))
+        return (True, "commune", "")
+
+    if intent in ("pact_seal", "pact_deaths_door"):
+        is_dd = intent == "pact_deaths_door"
+        from .resolver import DEATHS_DOOR_PATRON_IDS
+        if is_dd:
+            if pid not in DEATHS_DOOR_PATRON_IDS:
+                return (False, "invalid_deaths_door", "This entity does not answer Death's-Door whispers.")
+            cur_hp = int(ch.get("hp") or 0)
+            max_hp = max(1, int(ch.get("max_hp") or 100))
+            if not enemies_alive or not (0 < cur_hp <= max(1, int(max_hp * 0.20))):
+                return (False, "not_deaths_door", "Death's-Door whisper is unavailable.")
+            req_tier = 1
+        else:
+            if enemies_alive or not _is_patron_present_for_turn_action(sess, pid):
+                return (False, "not_present", "The entity is not present to seal a covenant.")
+            req_tier = max(1, min(3, int(action.get("pact_tier") or action.get("tier") or 1)))
+        if cur_row is not None:
+            return (False, "already_bound", "Already bound to this entity.")
+        if sid and uid and db.is_patron_spurned_for_holder(sid, uid, pid):
+            return (False, "spurned", "This entity has spurned you.")
+        if len(active_pacts) >= get_pact_slot_capacity(dict(ch)):
+            return (False, "slot_cap", "No open covenant slot remains.")
+        appraisal = evaluate_patron_appraisal(dict(ch), patron)
+        eff_app = _get_haggle_override_state(sess, pid) or str(appraisal.get("state") or "neutral")
+        if req_tier == 3:
+            if eff_app != "favored":
+                return (False, "tier3_unfavored", "Tier III requires favored standing.")
+            if sid and uid and db.get_exclusive_tier3_holder(sid, pid, exclude_holder_id=str(uid)):
+                return (False, "tier3_taken", "Another vessel already holds this exclusive covenant.")
+        locks, _ = compute_tier_locks_for_patron(patron, req_tier, eff_app)
+        ok_stats, _ = can_afford_stat_locks(dict(ch), locks, list(active_pacts))
+        if not ok_stats:
+            return (False, "insufficient_stats", "Cannot sustain the required attribute lock.")
+        return (True, "seal", "")
+
+    if intent == "pact_deepen":
+        if cur_row is None:
+            return (False, "not_bound", "No active covenant with this entity.")
+        if enemies_alive or not _is_patron_present_for_turn_action(sess, pid):
+            return (False, "not_present", "The entity is not present to deepen the covenant.")
+        cur_tier = int(cur_row.get("tier") or 1)
+        target_t = int(action.get("pact_tier") or action.get("tier") or (cur_tier + 1))
+        if target_t <= cur_tier or target_t > 3:
+            return (False, "invalid_tier", "Cannot deepen to that tier.")
+        if int(cur_row.get("breach_stage") or 0) > 0:
+            return (False, "breached", "Cannot deepen a breached covenant.")
+        appraisal = evaluate_patron_appraisal(dict(ch), patron)
+        eff_app = _get_haggle_override_state(sess, pid) or str(appraisal.get("state") or "neutral")
+        req_xp = RESONANCE_XP_THRESHOLDS.get(target_t, 99)
+        if eff_app != "favored" and int(cur_row.get("resonance_xp") or 0) < req_xp:
+            return (False, "insufficient_resonance", "Insufficient resonance to deepen.")
+        if eff_app == "disdained" and target_t >= 3:
+            return (False, "tier3_disdained", "Disdained regard forbids Tier III.")
+        if target_t == 3 and sid and uid and db.get_exclusive_tier3_holder(sid, pid, exclude_holder_id=str(uid)):
+            return (False, "tier3_taken", "Another vessel already holds this exclusive covenant.")
+        locks, _ = compute_tier_locks_for_patron(patron, target_t, eff_app)
+        other_pacts = [p for p in active_pacts if str(p.get("patron_id") or "") != pid]
+        ok_stats, _ = can_afford_stat_locks(dict(ch), locks, other_pacts)
+        if not ok_stats:
+            return (False, "insufficient_stats", "Cannot sustain the required attribute lock.")
+        return (True, "deepen", "")
+
+    if intent == "pact_sever":
+        if cur_row is None:
+            return (False, "not_bound", "No active covenant with this entity.")
+        cur_tier = int(cur_row.get("tier") or 1)
+        breach = int(cur_row.get("breach_stage") or 0)
+        meta = cur_row.get("metadata") if isinstance(cur_row.get("metadata"), Mapping) else {}
+        regulated = bool(meta.get("regulated", True))
+        channel = str(action.get("pact_channel") or "patron").strip().lower()
+        if channel == "shrine_clinic":
+            if not _is_at_shrine_or_clinic(sess):
+                return (False, "wrong_venue", "Cleansing rites require a shrine or clinic.")
+        elif not _is_patron_present_for_turn_action(sess, pid):
+            return (False, "not_present", "The entity is not present to release.")
+        if cur_tier < 3 and breach == 0 and regulated:
+            fee = (80 if channel == "shrine_clinic" else 140) * max(1, cur_tier)
+            if int(ch.get("gold") or 0) < fee:
+                return (False, "insufficient_credits", f"Peaceful release requires {fee} Credits.")
+            return (True, "sever_peaceful", "")
+        return (True, "sever_exorcism", "")
+
+    return (False, "unsupported", f"Unsupported pact intent: {intent}.")
 
 
 def execute_pact_turn_intent(
@@ -724,9 +1001,11 @@ def execute_pact_turn_intent(
     turn_number: int = 1,
     lang: str = "en",
     conn: Optional[sqlite3.Connection] = None,
+    outcome: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute a turn-based Entity Pact intent atomically inside an active UoW `conn`."""
     from .resolver import (
+        DEATHS_DOOR_PATRON_IDS,
         resolve_pact_occult_calendar_resonance,
         spawn_manifestation_exorcism_boss,
     )
@@ -824,6 +1103,8 @@ def execute_pact_turn_intent(
             return {"ok": True, "action": "commune", "message": msg, "stage_direction": st_dir}
 
         if intent == "pact_haggle":
+            if not _is_patron_present_for_turn_action(session, pid):
+                return {"ok": False, "message": f"{p_disp} is not present to bargain with.", "stage_direction": ""}
             if _has_haggled_patron(session, pid):
                 return {"ok": False, "message": f"You already bargained with {p_disp}.", "stage_direction": ""}
             app_now = evaluate_patron_appraisal(char, patron)["state"]
@@ -893,8 +1174,20 @@ def execute_pact_turn_intent(
             return {"ok": True, "action": "haggle", "message": f"{p_disp} holds firm to its terms.", "stage_direction": st_dir}
 
         if intent in ("pact_seal", "pact_deaths_door"):
-            req_tier = max(1, min(3, int(action.get("pact_tier") or action.get("tier") or 1)))
             is_dd = intent == "pact_deaths_door"
+            if is_dd:
+                if pid not in DEATHS_DOOR_PATRON_IDS:
+                    return {"ok": False, "message": f"{p_disp} does not answer Death's-Door whispers.", "stage_direction": ""}
+                _e_alive_dd = [e for e in (session.get("nearby_enemies") or ()) if isinstance(e, Mapping) and int(e.get("hp", 0) or 0) > 0]
+                _cur_hp_dd = int(char.get("hp") or 0)
+                _max_hp_dd = max(1, int(char.get("max_hp") or 100))
+                if not _e_alive_dd or not (0 < _cur_hp_dd <= max(1, int(_max_hp_dd * 0.20))):
+                    return {"ok": False, "message": "Death's-Door lifeline is not available.", "stage_direction": ""}
+                req_tier = 1
+            else:
+                if not _is_patron_present_for_turn_action(session, pid):
+                    return {"ok": False, "message": f"{p_disp} is not present to seal a covenant.", "stage_direction": ""}
+                req_tier = max(1, min(3, int(action.get("pact_tier") or action.get("tier") or 1)))
             ov_state = _get_haggle_override_state(session, pid)
             extra_meta = {"discovery_channel": "deaths_door" if is_dd else "dwelling_dialogue"}
             if ov_state:
@@ -915,8 +1208,39 @@ def execute_pact_turn_intent(
                 )
             if is_dd:
                 # Modest emergency surge so answering the whisper matters tactically in live combat.
-                surge = max(12, int(round(int(char.get("max_hp") or 100) * 0.15)))
-                db.apply_hp_mp_delta(user_id, hp_delta=surge, character_id=char.get("id"))
+                applied_to_ledger = False
+                if isinstance(outcome, dict) and (
+                    outcome.get("_combat_vitals_authoritative") or isinstance(outcome.get("_vitals_ledger"), dict)
+                ):
+                    raw_vl = outcome.get("_vitals_ledger")
+                    if isinstance(raw_vl, dict):
+                        target_key = None
+                        c_id_val = char.get("id")
+                        for vl_k, vl_entry in raw_vl.items():
+                            if not isinstance(vl_entry, dict):
+                                continue
+                            if (c_id_val is not None and str(vl_entry.get("character_id")) == str(c_id_val)) or (
+                                vl_entry.get("user_id") is not None and int(vl_entry["user_id"]) == int(user_id)
+                            ):
+                                target_key = vl_k
+                                break
+                        if target_key is not None:
+                            from mechanics.combat.vitals_ledger import record_vitals_event
+                            eff_max_dd = int(raw_vl[target_key].get("effective_max_hp") or char.get("max_hp") or 100)
+                            surge = max(12, round(eff_max_dd * 0.15))
+                            record_vitals_event(
+                                raw_vl,
+                                target_key,
+                                kind="heal",
+                                hp_delta=surge,
+                                actor="Death's-Door Pact",
+                            )
+                            char["hp"] = raw_vl[target_key]["end_hp"]
+                            applied_to_ledger = True
+                if not applied_to_ledger:
+                    surge = max(12, round(int(char.get("max_hp") or 100) * 0.15))
+                    db.apply_hp_mp_delta(user_id, hp_delta=surge, character_id=char.get("id"))
+                    char["hp"] = min(int(char.get("max_hp") or 100), int(char.get("hp") or 0) + surge)
             st_dir = (
                 f"[ENTITY COVENANT SEALED]: {p_disp} binds a new covenant with the protagonist in real time"
                 + (" as an emergency lifeline at Death's Door." if is_dd else " after completing the threshold bargain.")
@@ -927,6 +1251,8 @@ def execute_pact_turn_intent(
         if intent == "pact_deepen":
             if not cur_row:
                 return {"ok": False, "message": f"No active covenant with {p_disp}.", "stage_direction": ""}
+            if not _is_patron_present_for_turn_action(session, pid):
+                return {"ok": False, "message": f"{p_disp} is not present to deepen the covenant.", "stage_direction": ""}
             target_t = int(action.get("pact_tier") or action.get("tier") or (int(cur_row.get("tier") or 1) + 1))
             try:
                 upgraded = db.upgrade_entity_contract_tier(
@@ -945,12 +1271,24 @@ def execute_pact_turn_intent(
             meta = cur_row.get("metadata") if isinstance(cur_row.get("metadata"), Mapping) else {}
             regulated = bool(meta.get("regulated", True))
             channel = str(action.get("pact_channel") or "patron").strip().lower()
+            if channel == "shrine_clinic":
+                if not _is_at_shrine_or_clinic(session):
+                    return {"ok": False, "message": "Cleansing rites require a shrine or clinic.", "stage_direction": ""}
+            elif not _is_patron_present_for_turn_action(session, pid):
+                return {"ok": False, "message": f"{p_disp} is not present to release.", "stage_direction": ""}
             if cur_tier < 3 and breach == 0 and regulated:
                 fee = (80 if channel == "shrine_clinic" else 140) * max(1, cur_tier)
                 if int(char.get("gold") or 0) < fee:
                     return {"ok": False, "message": f"Peaceful release requires {fee} Credits.", "stage_direction": ""}
                 db.apply_hp_mp_delta(user_id, gold_delta=-fee, character_id=char.get("id"))
-                sev = db.sever_entity_contract(session_id, user_id, pid, turn_number=turn_number, mark_spurned=False)
+                sev = db.sever_entity_contract(session_id, user_id, pid, turn_number=turn_number, mark_spurned=False, conn=c)
+                _fulfill_pact_commitments_for_patron_in_conn(
+                    c,
+                    session_id,
+                    pid,
+                    str(cur_row.get("entity_name") or p_disp),
+                    contract_key=str(cur_row.get("contract_key") or ""),
+                )
                 session.pop("_active_astral_patron", None)
                 db.update_session(session_id, extra={"_active_astral_patron": None})
                 st_dir = f"[COVENANT RELEASED]: Through a formal rite, {p_disp} unbinds its covenant and withdraws cleanly."
@@ -998,6 +1336,12 @@ def build_pact_turn_intent_directive(
     p_disp = _clean_tag_leak_tokens(str((patron or {}).get("display_name") or (patron or {}).get("name") or pid or "the entity"))
 
     if intent == "pact_commune":
+        ok_f, _, _ = validate_pact_turn_intent_feasibility(action, sess, ch, scenario_or_key=scen_key)
+        if not ok_f:
+            return (
+                f"[ENTITY COMMUNION REFUSED]: The attempted communion with {p_disp} fails to take hold—the threshold or required tribute is lacking."
+                " Keep prose qualitative without raw numbers, costs, or internal tags."
+            )
         return (
             f"[ENTITY COMMUNION DIRECTIVE]: The protagonist performs a private threshold communion with {p_disp}."
             " Unawakened bystanders cannot see or hear it; Awakened companions sense only a faint uncanny pressure."
@@ -1006,6 +1350,12 @@ def build_pact_turn_intent_directive(
         )
 
     if intent == "pact_haggle":
+        ok_f, _, _ = validate_pact_turn_intent_feasibility(action, sess, ch, scenario_or_key=scen_key)
+        if not ok_f:
+            return (
+                f"[PATRON BARGAIN REFUSED]: {p_disp} declines to reopen terms here; the covenant standing remains unchanged."
+                " Keep prose qualitative without raw numbers."
+            )
         chk = action.get("check")
         tier_out = str(
             getattr(chk, "tier", "")
@@ -1035,35 +1385,49 @@ def build_pact_turn_intent_directive(
         )
 
     if intent == "pact_seal":
+        ok_f, _, _ = validate_pact_turn_intent_feasibility(action, sess, ch, scenario_or_key=scen_key)
+        if not ok_f:
+            return (
+                f"[ENTITY COVENANT REFUSED]: The attempted covenant with {p_disp} fails to bind; the terms remain unsealed."
+                " Keep prose qualitative without raw numbers or internal tags."
+            )
         return (
             f"[ENTITY COVENANT SEALED]: {p_disp} binds a new covenant with the protagonist after the threshold bargain."
             " Narrate the visceral physical mark forming on the protagonist without raw numbers or internal tags."
         )
 
     if intent == "pact_deaths_door":
+        ok_f, _, _ = validate_pact_turn_intent_feasibility(action, sess, ch, scenario_or_key=scen_key)
+        if not ok_f:
+            return (
+                f"[ENTITY COVENANT REFUSED]: The desperate whisper from {p_disp} finds no hold and fades unanswered."
+                " Keep prose qualitative without raw numbers or internal tags."
+            )
         return (
             f"[ENTITY COVENANT SEALED]: At the brink of collapse, the protagonist answers {p_disp}'s desperate whisper."
             " Narrate the sudden lifeline and eerie mark searing into place as the battle rages, without raw numbers or internal tags."
         )
 
     if intent == "pact_deepen":
+        ok_f, _, _ = validate_pact_turn_intent_feasibility(action, sess, ch, scenario_or_key=scen_key)
+        if not ok_f:
+            return (
+                f"[COVENANT DEEPENING REFUSED]: {p_disp}'s mark resists deepening; the protagonist lacks sufficient standing or readiness, so the bond remains unchanged."
+                " Keep prose qualitative without raw numbers or internal tags."
+            )
         return (
             f"[COVENANT DEEPENED]: {p_disp}'s seal deepens across the protagonist's flesh and presence, anchoring greater power."
             " Keep prose qualitative without raw numbers or internal tags."
         )
 
     if intent == "pact_sever":
-        sid = int(sess.get("id") or 0)
-        uid = int(ch.get("user_id") or sess.get("host_user_id") or 0)
-        active_pacts = list(ch.get("active_pacts") or ())
-        if not active_pacts and sid and uid:
-            active_pacts = db.get_player_active_pacts(sid, uid) or []
-        cur_row = next((r for r in active_pacts if isinstance(r, Mapping) and str(r.get("patron_id") or "") == pid), None)
-        cur_tier = int((cur_row or {}).get("tier") or 1)
-        breach = int((cur_row or {}).get("breach_stage") or 0)
-        meta = (cur_row or {}).get("metadata") if isinstance((cur_row or {}).get("metadata"), Mapping) else {}
-        regulated = bool(meta.get("regulated", True))
-        if cur_row is not None and cur_tier < 3 and breach == 0 and regulated:
+        ok_f, kind_f, _ = validate_pact_turn_intent_feasibility(action, sess, ch, scenario_or_key=scen_key)
+        if not ok_f:
+            return (
+                f"[COVENANT RELEASE REFUSED]: The rite cannot unbind {p_disp}—the protagonist lacks the required tribute or standing, and the covenant remains bound."
+                " Keep prose qualitative without raw numbers or internal tags."
+            )
+        if kind_f == "sever_peaceful":
             return (
                 f"[COVENANT RELEASED]: Through a formal rite, {p_disp} unbinds its covenant and withdraws cleanly."
                 " Keep prose qualitative without raw numbers or internal tags."

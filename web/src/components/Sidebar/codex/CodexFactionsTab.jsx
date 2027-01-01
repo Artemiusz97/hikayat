@@ -172,6 +172,7 @@ const CodexFactionsTab = ({
   session,
   agentDossier,
   factionBusy,
+  companionFeedback = null,
   onFactionOp,
   calibId,
   calibCost,
@@ -424,6 +425,7 @@ const CodexFactionsTab = ({
             session={session}
             agentDossier={agentDossier}
             factionBusy={factionBusy}
+            companionFeedback={companionFeedback}
             onFactionOp={onFactionOp}
             calibId={calibId}
             calibCost={calibCost}

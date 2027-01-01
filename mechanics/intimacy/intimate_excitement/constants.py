@@ -363,8 +363,7 @@ SELF_PLEASURE_KEYWORDS = (
 SELF_PLEASURE_MUTUAL_INDICATORS = (
     "mutual masturbation", "touch each other's selves", "touch ourselves",
     "pleasure yourselves", "both touch", "watch each other touch",
-    "touch yourself while she", "touch yourself while he", "touch yourself as she", "touch yourself as he",
-    "masturbate together", "together while watching",
+    "masturbate together", "both masturbate", "touch themselves together",
 )
 
 SELF_PLEASURE_PARTNER_INDICATORS = (

@@ -77,7 +77,14 @@ def apply_damage_to_combatant(
     is_player_tgt = _is_player_target_for_apex(target)
 
     # 1b. Unawakened Vulnerability: +50% incoming damage from supernatural Anomalies
-    if is_anom_combat and not skip_unawakened_vuln and isinstance(attacker, dict) and not is_player_tgt:
+    if (
+        is_anom_combat
+        and not skip_unawakened_vuln
+        and isinstance(attacker, dict)
+        and not is_player_tgt
+        and not _is_player_target_for_apex(attacker)
+        and str(attacker.get("entity_type") or "").strip().lower() != "player"
+    ):
         _t_basic = target.get("basic_info") if isinstance(target.get("basic_info"), Mapping) else {}
         _t_tag = str(target.get("anomalous_npc_tag") or _t_basic.get("anomalous_npc_tag") or "").strip().lower()
         if (
@@ -87,7 +94,7 @@ def apply_damage_to_combatant(
         ):
             from mechanics.characters.rosters.anomalous_npc_tags import is_supernatural_anomalous_entity
             if is_supernatural_anomalous_entity(attacker):
-                dmg = max(1, int(round(dmg * 1.50)))
+                dmg = max(1, round(dmg * 1.50))
 
     # Pre-lethal Priority #1: LUK 11 Fate-Touched downgrades an incoming enemy crit BEFORE lethal checks.
     has_fate_touched = bool(

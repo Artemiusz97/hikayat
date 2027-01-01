@@ -225,11 +225,14 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     return res;
   };
 
-  const toggleQuickBeltPin = async (pinKey) => {
+  const toggleQuickBeltPin = async (pinKey, { pinOnly = false } = {}) => {
     const cleanKey = String(pinKey || '').trim().toLowerCase();
     if (!user || !cleanKey) return { pinned_quick_belt_keys: pinnedQuickBeltKeys };
     const prev = pinnedQuickBeltKeys;
     const isPinned = prev.includes(cleanKey);
+    if (pinOnly && isPinned) {
+      return { alreadyPinned: true, pinned_quick_belt_keys: prev };
+    }
     if (!isPinned && prev.length >= 4) {
       return { limitReached: true, pinned_quick_belt_keys: prev };
     }

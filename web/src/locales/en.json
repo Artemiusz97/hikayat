@@ -403,7 +403,10 @@
     "base_timing": "Baseline timing",
     "baseline_init": "Base",
     "inspect_short": "Inspect",
-    "hide_short": "Hide"
+    "hide_short": "Hide",
+    "stability_label": "Poise",
+    "breached_badge": "Breached",
+    "staggered_badge": "Staggered"
   },
   "inventory": {
     "all": "All Items",
@@ -1016,7 +1019,15 @@
     "unawakened_tooltip_desc": "Ordinary person without innate abilities. Uses standard physical HP with MP disabled (0 MP).",
     "unawakened_tooltip_offense": "Mundane weapons vs. Anomalies: -50% DMG · Cannot harm Incorporeal (anomalous/elemental gear bypasses).",
     "unawakened_tooltip_defense": "Takes +50% DMG from Anomalies.",
-    "unawakened_tooltip_party": "Eligible as a Contact; cannot join your field party."
+    "unawakened_tooltip_party": "Eligible as a Contact; cannot join your field party.",
+    "age_label": "Age {{age}}",
+    "vault_facility_label": "Vault Facility",
+    "category_label": "Category",
+    "safehouse_rest_tip": "Recover HP & MP at Faction Safehouse",
+    "rest_rep_hint": "Requires Liked standing (+1 Rep)",
+    "active_status": "Active",
+    "you_badge": "You",
+    "hq_label": "HQ"
   },
   "scene": {
     "title": "Scene & World",
@@ -1274,7 +1285,16 @@
     "aroused_source_sensitive_spot": "Sensitive spot",
     "aroused_source_kink_desire": "Desire & kink",
     "aroused_source_service_act": "Giving pleasure",
-    "aroused_source_voyeur_watch": "Watching"
+    "aroused_source_voyeur_watch": "Watching",
+    "minutes_short": "{{count}} min",
+    "clothing_summary_fully_clothed": "Fully Clothed",
+    "clothing_summary_disheveled": "Disheveled",
+    "clothing_summary_underwear_only": "Underwear Only",
+    "clothing_summary_topless": "Topless",
+    "clothing_summary_shirtless": "Shirtless",
+    "clothing_summary_bottomless": "Bottomless",
+    "clothing_summary_fully_naked": "Fully Naked",
+    "resonance_hard_limit": "Hard Limit"
   },
   "conditions": {
     "aroused": "Aroused",
@@ -1764,12 +1784,29 @@
     "group_window_scale": "Window & Scale",
     "group_visual_effects": "Visual Effects",
     "window_style": "Window Style",
+    "hud_layout": "HUD Layout",
+    "hud_layout_style_1": "Style 1",
+    "hud_layout_style_2": "Style 2",
+    "hud_layout_style_3": "Style 3",
+    "hud_layout_desc_style_1": "Controls top-left · Time, Calendar & Weather top-right.",
+    "hud_layout_desc_style_2": "Controls & status top-left · Scene rail flush to top.",
+    "hud_layout_desc_style_3": "Time, Calendar & Weather centered · Scene rail flush to top.",
     "timeskip_control": "Time Skip Control",
     "timeskip_slider": "Slider",
     "timeskip_dial": "Clock Dial",
     "season_days_short": "{{days}}d",
     "audio_sfx_group": "Sound Effects",
-    "audio_voice_group": "Voice Narration"
+    "audio_voice_group": "Voice Narration",
+    "telemetry_probe_check_sentinel_structure": "Sentinel sections parsed",
+    "telemetry_probe_check_zero_stat_leak": "No raw stats or JSON tags",
+    "telemetry_probe_check_presence_isolation": "Absent NPC omitted",
+    "telemetry_probe_check_choices_valid": "Returned at least 2 choices",
+    "telemetry_probe_check_language_match": "Language match",
+    "telemetry_probe_check_json_schema": "Valid ActionClassification JSON",
+    "telemetry_probe_check_valid_stat_intent": "Valid stat & intent fields",
+    "telemetry_probe_check_no_refusal": "No refusal prose detected",
+    "telemetry_probe_check_budget_timeout": "Readiness probe deadline",
+    "telemetry_probe_fallback_note": "Fallback for {{model}}"
   },
   "dashboard": {
     "welcome": "Welcome back,",
@@ -2359,7 +2396,10 @@
     "exp_performed_and_received": "Both",
     "exp_given": "Given",
     "exp_given_and_received": "Both",
-    "awakened_tier_badge": "Awakened · T{{tier}}"
+    "awakened_tier_badge": "Awakened · T{{tier}}",
+    "hard_limit_badge": "Hard Limit",
+    "size_plain": "Size",
+    "bust_plain": "Bust"
   },
   "phone": {
     "load_older_messages": "Load older messages",
@@ -2409,7 +2449,15 @@
       "pact_breach": "Pact Breach Alert",
       "tithe_due_soon": "Pact Tithe Due Soon",
       "unread_dms": "{{count}} Unread Messages",
-      "unread_feed": "{{count}} New Feed Posts"
+      "unread_feed": "{{count}} New Feed Posts",
+      "unread_dms_one": "{{count}} Unread Message",
+      "unread_dms_few": "{{count}} Unread Messages",
+      "unread_dms_many": "{{count}} Unread Messages",
+      "unread_dms_other": "{{count}} Unread Messages",
+      "unread_feed_one": "{{count}} New Feed Post",
+      "unread_feed_few": "{{count}} New Feed Posts",
+      "unread_feed_many": "{{count}} New Feed Posts",
+      "unread_feed_other": "{{count}} New Feed Posts"
     },
     "apps": {
       "photos": "Photo Vault",
@@ -2622,7 +2670,9 @@
       "cat_misc": "Misc",
       "default_item_desc": "Courier delivery item",
       "offline_catalog": "Courier network unavailable while offline.",
-      "slots_bonus": "+{{count}} Slots"
+      "slots_bonus": "+{{count}} Slots",
+      "quick_equip_failed": "Could not equip item.",
+      "quick_pin_failed": "Could not pin item."
     },
     "bounties": {
       "refresh_title": "Refresh Bulletin Requests",
@@ -2972,7 +3022,7 @@
     "gift_btn": "Gift"
   },
   "atlas": {
-    "title": "World Atlas & Fast-Travel",
+    "title": "World Atlas",
     "active_leads": "⭐ {{count}} Active Quest Lead",
     "active_leads_plural": "⭐ {{count}} Active Quest Leads",
     "current_position": "Current Position:",
@@ -2983,7 +3033,8 @@
     "here": "Here",
     "traveling": "Traveling...",
     "travel": "Travel",
-    "travel_with_tag": "Travel ({{tag}})",
+    "travel_with_tag": "Travel · {{tag}}",
+    "jump_to_current": "Jump to current location",
     "travel_here": "Travel Here",
     "charting": "Charting discovered regions and waypoints...",
     "no_regions_title": "No Regions Charted Yet",
@@ -4169,7 +4220,8 @@
     "op_morning_after_late_start": "Late Morning Start",
     "op_seasonal_venue_pivot": "Winter Indoor Shift",
     "op_sunset_curfew": "Curfew at {{time}}",
-    "op_storm_shelter_advisory": "Storm Shelter Advisory"
+    "op_storm_shelter_advisory": "Storm Shelter Advisory",
+    "today": "Today"
   },
   "weather": {
     "arch_clear": "Clear Sky",
@@ -4554,6 +4606,11 @@
     "auto_active": "Auto · {{name}}",
     "pattern_only": "Pattern only",
     "pattern_only_desc": "Hide background artwork for a clean frosted-glass surface",
+    "scrim_intensity": "Scrim & Theme Tint",
+    "scrim_intensity_desc": "Control theme dimming and ambient tint over background artwork. Set to 0% for raw wallpaper colors.",
+    "scrim_off": "Off",
+    "scrim_subtle": "Subtle",
+    "scrim_default": "Default",
     "groups": {
       "sakura": "Sakura Collection",
       "realms": "Realms & Menu"

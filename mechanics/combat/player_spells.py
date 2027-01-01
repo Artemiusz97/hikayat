@@ -707,6 +707,7 @@ def resolve_player_spell_action(
         p_hp_cost = max(0, int(p_meta_cbt.get("hp_cost") or 0))
         if p_hp_cost > 0:
             cur_p_hp = max(0, int(acting_char_data.get("hp") if acting_char_data.get("hp") is not None else _eff_max_hp))
+            action["_pact_pre_cast_hp"] = cur_p_hp
             if action.get("is_lethal_overdraw") or cur_p_hp <= p_hp_cost:
                 hp_spent_cbt = cur_p_hp
                 acting_char_data["hp"] = 0

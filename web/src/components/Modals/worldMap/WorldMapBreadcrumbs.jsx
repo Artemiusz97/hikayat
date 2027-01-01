@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { ArrowLeft } from 'lucide-react';
 
 const QUICK_FILTERS = [
   { key: 'all', icon: '', labelKey: 'atlas.filter_all', fallback: 'All' },
@@ -12,6 +13,7 @@ const WorldMapBreadcrumbs = ({
   activeZoneObj = null,
   activeFacility = null,
   activeUnit = null,
+  headerContent = null,
   onPopDrill = null,
   quickFilter = 'all',
   onChangeQuickFilter = null,
@@ -25,78 +27,49 @@ const WorldMapBreadcrumbs = ({
   const showUnitCrumb = Boolean(
     activeFacility && activeUnit && !activeUnit.unit_interior_hidden
   );
-  const unitLabel = showUnitCrumb ? (activeUnit?.name || activeUnit?.label || '') : '';
+  const showParentEyebrow = Boolean(activeFacility && regionLabel);
   const otherCount = Number(otherMatchingFacilitiesCount) || 0;
 
   return (
     <div
-      className={`${useTwoColumnDrawer ? 'px-3 py-2 space-y-2' : 'px-4 sm:px-6 py-2.5 space-y-2'} border-b border-fantasy-border/50 bg-fantasy-darker/55 shrink-0 min-w-0`}
+      className={`${useTwoColumnDrawer ? 'px-3.5 py-2.5 space-y-2' : 'px-4 sm:px-5 py-3 space-y-2.5'} border-b border-fantasy-border/25 shrink-0 min-w-0`}
     >
-      {regionLabel && (
+      {showParentEyebrow && (
         <nav
           aria-label={t('atlas.back_to_region', 'Back to Region')}
           className="min-w-0"
         >
           <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs min-w-0">
             <li className="flex items-center gap-1.5 min-w-0">
-              {activeFacility ? (
-                <button
-                  type="button"
-                  onClick={() => onPopDrill?.(0)}
-                  className="text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline font-medium leading-snug break-words text-left cursor-pointer"
-                >
-                  {regionLabel}
-                </button>
-              ) : (
-                <span
-                  aria-current="page"
-                  className="text-gray-100 font-semibold leading-snug break-words"
-                >
-                  {regionLabel}
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={() => onPopDrill?.(0)}
+                className="inline-flex items-center gap-1 text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline font-semibold leading-snug break-words text-left cursor-pointer"
+              >
+                {!showUnitCrumb && <ArrowLeft size={13} className="shrink-0" aria-hidden="true" />}
+                <span>{regionLabel}</span>
+              </button>
             </li>
 
-            {activeFacility && facilityLabel && (
+            {showUnitCrumb && facilityLabel && (
               <li className="flex items-center gap-1.5 min-w-0">
-                <span aria-hidden="true" className="text-gray-500 select-none shrink-0">
+                <span aria-hidden="true" className="text-gray-300 select-none shrink-0">
                   ›
                 </span>
-                {showUnitCrumb ? (
-                  <button
-                    type="button"
-                    onClick={() => onPopDrill?.(1)}
-                    className="text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline font-medium leading-snug break-words text-left cursor-pointer"
-                  >
-                    {facilityLabel}
-                  </button>
-                ) : (
-                  <span
-                    aria-current="page"
-                    className="text-gray-100 font-semibold leading-snug break-words"
-                  >
-                    {facilityLabel}
-                  </span>
-                )}
-              </li>
-            )}
-
-            {showUnitCrumb && unitLabel && (
-              <li className="flex items-center gap-1.5 min-w-0">
-                <span aria-hidden="true" className="text-gray-500 select-none shrink-0">
-                  ›
-                </span>
-                <span
-                  aria-current="page"
-                  className="text-gray-100 font-semibold leading-snug break-words"
+                <button
+                  type="button"
+                  onClick={() => onPopDrill?.(1)}
+                  className="text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline font-semibold leading-snug break-words text-left cursor-pointer"
                 >
-                  {unitLabel}
-                </span>
+                  {facilityLabel}
+                </button>
               </li>
             )}
           </ol>
         </nav>
       )}
+
+      {headerContent}
 
       <div
         role="group"
@@ -111,10 +84,10 @@ const WorldMapBreadcrumbs = ({
               type="button"
               aria-pressed={isActive}
               onClick={() => onChangeQuickFilter?.(chip.key)}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-snug break-words transition-colors cursor-pointer min-h-[30px] focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-snug break-words transition-colors cursor-pointer min-h-[28px] focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent ${
                 isActive
                   ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/65'
-                  : 'bg-black/25 text-gray-300 border-fantasy-border/60 hover:border-fantasy-accent/40 hover:text-gray-100'
+                  : 'bg-white/[0.05] text-gray-200 border-fantasy-border/35 hover:bg-white/[0.10] hover:text-gray-100'
               }`}
             >
               {chip.icon && (
@@ -133,7 +106,7 @@ const WorldMapBreadcrumbs = ({
           <button
             type="button"
             onClick={() => onPopDrill?.(0)}
-            className="hk-card w-full text-left px-2.5 py-1.5 text-[11px] font-medium text-fantasy-accent border-fantasy-accent/40 bg-fantasy-accent/10 hover:bg-fantasy-accent/15 leading-snug break-words cursor-pointer transition-colors"
+            className="w-full rounded-lg border border-fantasy-accent/40 bg-fantasy-accent/10 hover:bg-fantasy-accent/15 text-left px-2.5 py-1.5 text-xs font-medium text-fantasy-accent leading-snug break-words cursor-pointer transition-colors"
           >
             {otherCount === 1
               ? t('atlas.other_matches_banner', {

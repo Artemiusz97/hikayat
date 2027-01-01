@@ -938,6 +938,7 @@ def get_node_effective_access_info(
         session_id=session_id,
         session=session,
         nodes_by_id=ctx_nodes_by_id if isinstance(ctx_nodes_by_id, Mapping) else None,
+        active_events=(eval_ctx["macro_events"] if (isinstance(eval_ctx, Mapping) and "macro_events" in eval_ctx) else None),
     )
 
     schedule_locked = bool(sched_access.get("schedule_locked"))
@@ -975,6 +976,9 @@ def get_node_effective_access_info(
     # Anomalous Incursions Tiered HQ Access Gate evaluation
     ctx_faction_state = eval_ctx.get("faction_state") if isinstance(eval_ctx, Mapping) else None
     ctx_session_quests = eval_ctx.get("session_quests") if isinstance(eval_ctx, Mapping) else None
+    _room_anc_ag = list(eval_ctx.get("room_ancestors") or ()) if isinstance(eval_ctx, Mapping) else []
+    if not _room_anc_ag and node.get("parent_id"):
+        _room_anc_ag = [{"node_id": str(node["parent_id"])}]
     anom_hq = evaluate_anomalous_hq_access(
         session_id,
         node,
@@ -982,6 +986,7 @@ def get_node_effective_access_info(
         scen_key=scen_key,
         faction_state=ctx_faction_state,
         quests=ctx_session_quests,
+        room_ancestors=_room_anc_ag,
     )
     if anom_hq.get("force_open"):
         tier = "open"
@@ -1342,6 +1347,7 @@ def evaluate_anomalous_hq_access(
     *,
     faction_state: dict[str, Any] | None = None,
     quests: list[dict[str, Any]] | None = None,
+    room_ancestors: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Evaluates Tiered HQ Access Gates for Anomalous Incursions:
@@ -1361,18 +1367,27 @@ def evaluate_anomalous_hq_access(
     n_name = str(node.get("name") or "").lower()
     p_id = str((fac_node or {}).get("node_id") or "").lower()
     p_name = str((fac_node or {}).get("name") or "").lower()
-    combined = f"{n_id} {p_id} {n_name} {p_name}"
+    anc_ids = {
+        str(a.get("node_id") or "").strip().lower()
+        for a in (room_ancestors or ())
+        if isinstance(a, Mapping) and a.get("node_id")
+    }
+    if node.get("parent_id"):
+        anc_ids.add(str(node["parent_id"]).strip().lower())
+    if p_id:
+        anc_ids.add(p_id)
+    combined = f"{n_id} {p_id} {' '.join(sorted(anc_ids))} {n_name} {p_name}"
 
     required_arch = ""
     is_open_lobby_or_shop = False
     from mechanics.world.anomalies.sites import is_outlaw_hq_subnode
 
     # 0. Patron containment chamber inheritance + open Freelancer Intake Wing
-    if n_id == "loc_hq_freelancer_intake" or p_id == "loc_hq_freelancer_intake":
+    if n_id == "loc_hq_freelancer_intake" or "loc_hq_freelancer_intake" in anc_ids:
         return {"force_open": True}
-    if n_id.startswith("sub_hq_cell_") or p_id == "loc_hq_containment_sector":
+    if n_id.startswith("sub_hq_cell_") or "loc_hq_containment_sector" in anc_ids:
         required_arch = "public_agency"
-    elif n_id.startswith("sub_et_cell_") or p_id == "sub_et_sealed_reliquary_vault":
+    elif n_id.startswith("sub_et_cell_") or "sub_et_sealed_reliquary_vault" in anc_ids:
         required_arch = "monastic_order"
     elif n_id.startswith("sub_priv1_cell_"):
         required_arch = "private_agency_1"

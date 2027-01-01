@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import random
 import re
 from typing import Any
@@ -121,6 +122,50 @@ def _resolve_openai_prompt_cache_key(
         return None
     role = "utility" if use_utility else ("nsfw" if is_nsfw else "narrator")
     return get_session_cache_key(role)
+
+
+_PROMPT_CACHE_KEY_SIG_CACHE: dict[Any, tuple[bool, bool]] = {}
+
+
+def _inspect_prompt_cache_key_support(create_fn: Any) -> tuple[bool, bool]:
+    """Return (supports_top_level, supports_extra_body) for a chat.completions.create callable."""
+    if create_fn is None:
+        return True, False
+    cache_id: Any = None
+    if inspect.ismethod(create_fn) and getattr(create_fn, "__self__", None) is not None:
+        cache_id = (type(create_fn.__self__), create_fn.__name__)
+    elif not inspect.isfunction(create_fn) and not inspect.isbuiltin(create_fn):
+        cache_id = type(create_fn)
+    if cache_id is not None and cache_id in _PROMPT_CACHE_KEY_SIG_CACHE:
+        return _PROMPT_CACHE_KEY_SIG_CACHE[cache_id]
+    try:
+        params = inspect.signature(create_fn).parameters
+        has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        supports_top = ("prompt_cache_key" in params) or has_var_kw
+        supports_extra = "extra_body" in params
+        res = (supports_top, supports_extra)
+    except (TypeError, ValueError):
+        res = (True, False)
+    if cache_id is not None:
+        _PROMPT_CACHE_KEY_SIG_CACHE[cache_id] = res
+    return res
+
+
+def _apply_openai_prompt_cache_key(
+    kwargs: dict[str, Any],
+    prompt_cache_key: str | None,
+    create_fn: Any = None,
+) -> None:
+    """Attach prompt_cache_key directly when create_fn accepts it, else via extra_body when supported."""
+    if not prompt_cache_key:
+        return
+    supports_top, supports_extra = _inspect_prompt_cache_key_support(create_fn)
+    if supports_top:
+        kwargs["prompt_cache_key"] = prompt_cache_key
+    elif supports_extra:
+        extra = dict(kwargs.get("extra_body") or {})
+        extra["prompt_cache_key"] = prompt_cache_key
+        kwargs["extra_body"] = extra
 
 
 def get_candidate_models(
@@ -442,7 +487,7 @@ _NAMED_UNKNOWN_FIELD_RE = re.compile(
     r"(?:unknown\s+(?:field|parameter|argument)|unexpected\s+keyword(?:\s+argument)?|unrecognized(?:\s+request)?(?:\s+(?:argument|field|parameter))?)\s*(?:[:=]\s*['\"`]?|['\"`])([a-z0-9_.-]+)['\"`]?"
 )
 _EXTRA_BODY_KEY_NAMES = frozenset(
-    {"min_p", "cache_prompt", "session_id", "chat_template_kwargs", "enable_thinking", "extra_body"}
+    {"min_p", "cache_prompt", "session_id", "prompt_cache_key", "chat_template_kwargs", "enable_thinking", "extra_body"}
 )
 _PENALTY_KEY_NAMES = frozenset({"presence_penalty", "frequency_penalty", "penalty"})
 _NON_EXTRA_TOP_LEVEL_MARKERS = (
@@ -520,6 +565,7 @@ def _strip_unsupported_bad_request_params(
         mentions_min_p = "min_p" in err_str
         mentions_cache_prompt = "cache_prompt" in err_str
         mentions_session_id = "session_id" in err_str
+        mentions_prompt_cache_key = "prompt_cache_key" in err_str
         mentions_cot = "chat_template_kwargs" in err_str or "enable_thinking" in err_str
         mentions_other_top_level = any(
             p in err_str for p in _NON_EXTRA_TOP_LEVEL_MARKERS
@@ -539,6 +585,11 @@ def _strip_unsupported_bad_request_params(
             _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
             new_extra.pop("session_id", None)
             extra_changed = True
+        if mentions_prompt_cache_key and "prompt_cache_key" in new_extra:
+            log.info("Model '%s' rejected prompt_cache_key in extra_body; caching bypass for endpoint.", model_name)
+            _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+            new_extra.pop("prompt_cache_key", None)
+            extra_changed = True
         if mentions_cot and "chat_template_kwargs" in new_extra:
             log.info(
                 "Model '%s' rejected CoT suppression extra_body; caching bypass for endpoint.",
@@ -551,7 +602,7 @@ def _strip_unsupported_bad_request_params(
             extra_changed = True
 
         if (
-            not (mentions_min_p or mentions_cache_prompt or mentions_session_id or mentions_cot)
+            not (mentions_min_p or mentions_cache_prompt or mentions_session_id or mentions_prompt_cache_key or mentions_cot)
             and not mentions_other_top_level
             and any(
                 marker in err_str
@@ -565,7 +616,12 @@ def _strip_unsupported_bad_request_params(
             )
         ):
             # Progressively strip optional wire hints first so CoT suppression is never poisoned needlessly
-            if "min_p" in new_extra or "cache_prompt" in new_extra or "session_id" in new_extra:
+            if (
+                "min_p" in new_extra
+                or "cache_prompt" in new_extra
+                or "session_id" in new_extra
+                or "prompt_cache_key" in new_extra
+            ):
                 if "min_p" in new_extra:
                     _MIN_P_UNSUPPORTED.add(cache_key)
                     new_extra.pop("min_p", None)
@@ -578,9 +634,13 @@ def _strip_unsupported_bad_request_params(
                     _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
                     new_extra.pop("session_id", None)
                     extra_changed = True
+                if "prompt_cache_key" in new_extra:
+                    _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+                    new_extra.pop("prompt_cache_key", None)
+                    extra_changed = True
                 if extra_changed:
                     log.info(
-                        "Model '%s' rejected optional extra_body hints; stripped min_p/cache_prompt/session_id first.",
+                        "Model '%s' rejected optional extra_body hints; stripped min_p/cache_prompt/session_id/prompt_cache_key first.",
                         model_name,
                     )
             else:
@@ -591,7 +651,7 @@ def _strip_unsupported_bad_request_params(
                         kwargs["max_tokens"] = min(2048, int(LLM_THINKING_MAX_TOKENS))
                     extra_changed = True
                 if "extra_body" in err_str and new_extra:
-                    if "session_id" in new_extra:
+                    if "session_id" in new_extra or "prompt_cache_key" in new_extra:
                         _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
                     new_extra.clear()
                     extra_changed = True

@@ -347,7 +347,7 @@ const GameViewModals = ({
         <QuickBeltPopover
           isOpen={quickBeltModalOpen}
           onClose={() => {
-            onPreviewPriority?.(0);
+            onPreviewPriority?.(null);
             setQuickBeltModalOpen(false);
           }}
           items={inventory?.items}

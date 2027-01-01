@@ -357,6 +357,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Arkane Tafel",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Schulbrett",
+    "hunter_commissions": "Jägeraufträge",
+    "field_commissions": "Feldaufträge",
+    "client_gigs": "Kundenaufträge",
+    "contract_missions": "Vertragsmissionen",
+    "errands_gigs": "Besorgungen & Jobs",
+    "local_tasks": "Lokale Aufgaben",
+    "guild_postings": "Gildenaushänge",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Gemütlich",
     "intensity_balanced": "Ausgewogen",

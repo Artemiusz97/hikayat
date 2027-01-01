@@ -49,7 +49,10 @@ JSX_RULES: Tuple[Tuple[str, re.Pattern[str], str], ...] = (
     ),
     (
         "pct-max-h-on-flex-initial",
-        re.compile(r"\bflex-initial\b[^\n\"']*\bmax-h-\[\d+%\]|\bmax-h-\[\d+%\]\b[^\n\"']*\bflex-initial\b"),
+        re.compile(
+            r"(?<![A-Za-z0-9_-])flex-initial(?![A-Za-z0-9_-])[^\n\"']*(?<![A-Za-z0-9_-])max-h-\[\d+%\](?![A-Za-z0-9_-])"
+            r"|(?<![A-Za-z0-9_-])max-h-\[\d+%\](?![A-Za-z0-9_-])[^\n\"']*(?<![A-Za-z0-9_-])flex-initial(?![A-Za-z0-9_-])"
+        ),
         "Avoid percentage max-h-[..%] on flex-initial panels; use flex-1 min-h-0 on the parent group and flex-initial min-h-0 on stacked cards so they shrink tightly without premature scrollbars.",
     ),
 )

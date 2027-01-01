@@ -12,6 +12,7 @@ const GameMenu = ({
   label = 'Menu',
   icon: Icon = MoreHorizontal,
   width = 232,
+  align = 'end',
   headerSlot = null,
   triggerClassName = 'hk-icon-btn',
 }) => {
@@ -43,6 +44,7 @@ const GameMenu = ({
         open={open}
         onClose={() => setOpen(false)}
         width={width}
+        align={align}
         label={label}
         className="p-1.5"
       >

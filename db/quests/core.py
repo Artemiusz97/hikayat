@@ -1127,9 +1127,15 @@ def delete_quest_waypoints(session_id: int, quest_id: str | None = None, *, ques
                 (int(session_id), str(quest_id)),
             )
         else:
+            escaped_prefix = (
+                str(quest_id_prefix)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
             cur = conn.execute(
-                "DELETE FROM quest_waypoints WHERE session_id = ? AND quest_id LIKE ?",
-                (int(session_id), f"{quest_id_prefix}%"),
+                "DELETE FROM quest_waypoints WHERE session_id = ? AND quest_id LIKE ? ESCAPE '\\'",
+                (int(session_id), f"{escaped_prefix}%"),
             )
         return int(cur.rowcount or 0)
 

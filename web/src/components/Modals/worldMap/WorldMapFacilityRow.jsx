@@ -9,6 +9,7 @@ import {
 import WorldMapIconTooltip, { getAtlasIconMeta } from './WorldMapIconTooltip';
 
 const NPC_POPOVER_NAME_CAP = 8;
+const ROOM_ONLY_INTERIOR_ICONS = new Set(['unit', 'alcove', 'discreet', 'private']);
 
 const countVisibleRoomsInTree = (nodes) => {
   if (!Array.isArray(nodes) || nodes.length === 0) return 0;
@@ -164,10 +165,10 @@ const WorldMapFacilityRow = ({
     Boolean(place?.schedule_locked),
     t
   );
-  const featureIcons = useMemo(
-    () => getFacilityFeatureIcons(place, nonDefaultAccess),
-    [place, nonDefaultAccess]
-  );
+  const featureIcons = useMemo(() => {
+    const raw = getFacilityFeatureIcons(place, nonDefaultAccess);
+    return canInspect ? raw.filter((key) => !ROOM_ONLY_INTERIOR_ICONS.has(key)) : raw;
+  }, [place, nonDefaultAccess, canInspect]);
 
   const directQuestMarkers = Array.isArray(place?.direct_quest_markers)
     ? place.direct_quest_markers
@@ -195,17 +196,17 @@ const WorldMapFacilityRow = ({
 
   const weatherDelay = Number(place?.weather_delay_minutes || 0);
   const cardToneCls = isHere
-    ? 'border-emerald-500/60 bg-emerald-950/15'
+    ? 'border-l-2 border-emerald-400 bg-emerald-500/[0.07]'
     : hasDirectQuest
-      ? (directQuestMeta?.surfaceCls || 'border-amber-500/60 bg-amber-950/15')
+      ? (directQuestMeta?.surfaceCls || 'border-l-2 border-amber-400/75 bg-amber-500/[0.06]')
       : subQuestCount > 0
-        ? 'border-fantasy-accent/45'
+        ? 'border-l-2 border-fantasy-accent/55'
         : '';
 
   const travelLabel = !isHere && place?.travel_tag
     ? t('atlas.travel_with_tag', {
         tag: place.travel_tag,
-        defaultValue: `Travel (${place.travel_tag})`,
+        defaultValue: `Travel · ${place.travel_tag}`,
       })
     : t('atlas.travel', 'Travel');
 
@@ -222,228 +223,235 @@ const WorldMapFacilityRow = ({
       ref={(el) => {
         if (placeRefs?.current && el) placeRefs.current[placeRefKey] = el;
       }}
-      className={`hk-card ${useTwoColumnDrawer ? 'p-2.5' : 'p-3 sm:p-3.5'} ${cardToneCls} ${
-        isTargetPlace && !highlightedTarget?.subName ? 'ring-2 ring-fantasy-accent' : ''
+      onClick={canInspect ? () => onInspect(place.node_id) : undefined}
+      className={`${useTwoColumnDrawer ? 'px-3.5 py-2.5' : 'px-4 sm:px-5 py-3'} transition-colors ${
+        canInspect ? 'cursor-pointer hover:bg-fantasy-accent/[0.07]' : ''
+      } ${cardToneCls} ${
+        isTargetPlace && !highlightedTarget?.subName ? 'ring-1 ring-inset ring-fantasy-accent' : ''
       } min-w-0`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          {/* Primary Line: Emoji + Name + Flat (N) + Single Here + Action-Critical Pills */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
-            <span className="text-sm leading-snug shrink-0" aria-hidden="true">
-              {place?.archetype_emoji || place?.emoji || '📍'}
-            </span>
-            <h4 className={`${useTwoColumnDrawer ? 'text-[13px]' : 'text-sm sm:text-[15px]'} font-semibold text-gray-100 leading-snug break-words min-w-0`}>
-              {placeDisplayName}
-            </h4>
-            {visibleRoomCount > 0 && (
-              <span
-                className="text-xs font-mono text-gray-400 tabular-nums shrink-0"
-                title={
-                  visibleRoomCount === 1
-                    ? t('atlas.rooms_count', { count: 1, defaultValue: '1 room' })
-                    : t('atlas.rooms_count_plural', { count: visibleRoomCount, defaultValue: `${visibleRoomCount} rooms` })
-                }
-              >
-                ({visibleRoomCount})
-              </span>
-            )}
-            {isHere && (
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-950/75 text-emerald-300 border border-emerald-600/50 font-semibold leading-none shrink-0">
-                {t('atlas.here', 'Here')}
-              </span>
-            )}
-            {hasDirectQuest && directQuestMeta && (
-              !canInspect ? (
-                <button
-                  type="button"
-                  aria-expanded={isDirectQuestOpen}
-                  title={t('atlas.active_quest_objective_here', 'Active Quest Objective Here')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setOpenQuestKey((prev) => (prev === placeRefKey ? null : placeRefKey));
-                  }}
-                  className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug cursor-pointer ${directQuestMeta.badgeCls}`}
-                >
-                  <span aria-hidden="true">{directQuestMeta.icon}</span>
-                  <span>
-                    {directQuestMarkers.length > 1
-                      ? `${directQuestMeta.label} (${directQuestMarkers.length})`
-                      : directQuestMeta.label}
-                  </span>
-                </button>
-              ) : (
-                <span className={`text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug ${directQuestMeta.badgeCls}`}>
-                  {directQuestMeta.icon} {directQuestMeta.label}
-                </span>
-              )
-            )}
-            {!hasDirectQuest && subQuestCount > 0 && subQuestMeta && (
-              <span className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold leading-snug ${subQuestMeta.badgeCls}`}>
-                {subQuestMeta.icon}{' '}
-                {subQuestCount === 1
-                  ? t('atlas.region_quest_count', { count: 1, defaultValue: '1 Quest' })
-                  : t('atlas.region_quest_count_plural', { count: subQuestCount, defaultValue: `${subQuestCount} Quests` })}
-              </span>
-            )}
-            {nonDefaultAccess && !nonDefaultAccess.iconOnly && (
-              <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium leading-snug ${nonDefaultAccess.cls}`}>
-                {nonDefaultAccess.label}
-              </span>
-            )}
-            {place?.anomalous_site_meta?.badge && (
-              <span
-                className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold leading-snug ${getAnomalousBadgeClass(place.anomalous_site_meta.badge_tone)}`}
-                title={place.anomalous_site_meta.tooltip || ''}
-              >
-                {place.anomalous_site_meta.badge}
-              </span>
-            )}
-            {!isHere && weatherDelay > 0 && (
-              <span
-                data-testid="worldmap-weather-delay-badge"
-                title={t('atlas.weather_delay_tooltip', {
-                  minutes: weatherDelay,
-                  defaultValue: `Includes +${weatherDelay}m outdoor weather delay`,
-                })}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 text-[11px] font-semibold leading-snug"
-              >
-                <CloudRain size={10} className="text-sky-300 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">
-                  {t('atlas.weather_delay_badge', {
-                    minutes: weatherDelay,
-                    defaultValue: `+${weatherDelay}m weather`,
-                  })}
-                </span>
-              </span>
-            )}
-          </div>
-
-          {/* Secondary Compact Metadata Line: Archetype + Icon-Only Feature/Memory/NPC Chips */}
-          {(place?.archetype || featureIcons.length > 0 || place?.scene_residue || npcSummary.totalCount > 0 || Number(place?.unmet_activity_count || 0) > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400 min-w-0">
-              {place?.archetype && (
-                <span className="text-[11px] text-gray-400 leading-snug break-words mr-0.5">
-                  {place.archetype}
+        {/* Anchored Emoji + Title Block (zero orphan emoji / room count wrapping) */}
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          <span className="text-sm leading-snug shrink-0 mt-0.5" aria-hidden="true">
+            {place?.archetype_emoji || place?.emoji || '📍'}
+          </span>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            {/* Primary Line: Title + Single Here + Action-Critical Pills */}
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+              <h4 className={`${useTwoColumnDrawer ? 'text-[13px]' : 'text-sm sm:text-[15px]'} font-semibold text-gray-100 leading-snug break-words min-w-0`}>
+                {placeDisplayName}
+              </h4>
+              {isHere && (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-950/75 text-emerald-300 border border-emerald-500/50 font-semibold leading-none shrink-0">
+                  {t('atlas.here', 'Here')}
                 </span>
               )}
-
-              {featureIcons.map((iconKey) => {
-                const meta = getAtlasIconMeta(iconKey, t);
-                return (
-                  <WorldMapIconTooltip
-                    key={`${place?.node_id || placeName}-${iconKey}`}
-                    id={`fac-${place?.node_id || placeName}-${iconKey}`}
-                    icon={meta.icon}
-                    ariaLabel={meta.label}
-                    title={meta.label}
-                    description={meta.description}
-                    className={meta.chipCls}
-                    align="start"
-                    {...tooltipShared}
-                  />
-                );
-              })}
-
-              {place?.scene_residue && (() => {
-                const memMeta = getAtlasIconMeta('memory', t);
-                return (
-                  <WorldMapIconTooltip
-                    key={`fac-${place?.node_id || placeName}-memory`}
-                    id={`fac-${place?.node_id || placeName}-memory`}
-                    icon={memMeta.icon}
-                    ariaLabel={memMeta.label}
-                    title={memMeta.label}
-                    description={place.scene_residue}
-                    className={memMeta.chipCls}
-                    align="start"
-                    {...tooltipShared}
-                  />
-                );
-              })()}
-
-              {npcSummary.totalCount > 0 && (() => {
-                const npcMeta = getAtlasIconMeta('npc_summary', t);
-                const npcLabel = t('atlas.npc_count_title', {
-                  count: npcSummary.totalCount,
-                  defaultValue: `${npcSummary.totalCount} known present`,
-                });
-                return (
-                  <WorldMapIconTooltip
-                    key={`fac-${place?.node_id || placeName}-npcs`}
-                    id={`fac-${place?.node_id || placeName}-npcs`}
-                    icon={npcMeta.icon}
-                    label={String(npcSummary.totalCount)}
-                    ariaLabel={npcLabel}
-                    title={npcLabel}
-                    description={npcSummary.summaryText || npcMeta.description}
-                    className={npcMeta.chipCls}
-                    align="start"
-                    {...tooltipShared}
+              {hasDirectQuest && directQuestMeta && (
+                !canInspect ? (
+                  <button
+                    type="button"
+                    aria-expanded={isDirectQuestOpen}
+                    title={t('atlas.active_quest_objective_here', 'Active Quest Objective Here')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenQuestKey((prev) => (prev === placeRefKey ? null : placeRefKey));
+                    }}
+                    className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug cursor-pointer ${directQuestMeta.badgeCls}`}
                   >
-                    {npcSummary.remainingCount > 0 && (
-                      <span className="text-fantasy-accent font-semibold">
-                        {t('world_map.more_npcs', {
-                          count: npcSummary.remainingCount,
-                          defaultValue: `+${npcSummary.remainingCount} more`,
-                        })}
-                      </span>
-                    )}
-                  </WorldMapIconTooltip>
-                );
-              })()}
-
-              {Number(place?.unmet_activity_count || 0) > 0 && (
-                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-black/35 text-gray-400 border border-fantasy-border/50 font-mono leading-none">
-                  👥 +{place.unmet_activity_count}
+                    <span aria-hidden="true">{directQuestMeta.icon}</span>
+                    <span>
+                      {directQuestMarkers.length > 1
+                        ? `${directQuestMeta.label} (${directQuestMarkers.length})`
+                        : directQuestMeta.label}
+                    </span>
+                  </button>
+                ) : (
+                  <span className={`text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug ${directQuestMeta.badgeCls}`}>
+                    {directQuestMeta.icon} {directQuestMeta.label}
+                  </span>
+                )
+              )}
+              {!hasDirectQuest && subQuestCount > 0 && subQuestMeta && (
+                <span className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold leading-snug ${subQuestMeta.badgeCls}`}>
+                  {subQuestMeta.icon}{' '}
+                  {subQuestCount === 1
+                    ? t('atlas.region_quest_count', { count: 1, defaultValue: '1 Quest' })
+                    : t('atlas.region_quest_count_plural', { count: subQuestCount, defaultValue: `${subQuestCount} Quests` })}
+                </span>
+              )}
+              {nonDefaultAccess && !nonDefaultAccess.iconOnly && (
+                <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium leading-snug ${nonDefaultAccess.cls}`}>
+                  {nonDefaultAccess.label}
+                </span>
+              )}
+              {place?.anomalous_site_meta?.badge && (
+                <span
+                  className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold leading-snug ${getAnomalousBadgeClass(place.anomalous_site_meta.badge_tone)}`}
+                  title={place.anomalous_site_meta.tooltip || ''}
+                >
+                  {place.anomalous_site_meta.badge}
+                </span>
+              )}
+              {!isHere && weatherDelay > 0 && (
+                <span
+                  data-testid="worldmap-weather-delay-badge"
+                  title={t('atlas.weather_delay_tooltip', {
+                    minutes: weatherDelay,
+                    defaultValue: `Includes +${weatherDelay}m outdoor weather delay`,
+                  })}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 text-[11px] font-semibold leading-snug"
+                >
+                  <CloudRain size={10} className="text-sky-300 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {t('atlas.weather_delay_badge', {
+                      minutes: weatherDelay,
+                      defaultValue: `+${weatherDelay}m weather`,
+                    })}
+                  </span>
                 </span>
               )}
             </div>
-          )}
+
+            {/* Secondary Compact Metadata Line: Archetype + Room Count Trigger + High-Signal Icon Chips */}
+            {(place?.archetype || canInspect || featureIcons.length > 0 || place?.scene_residue || npcSummary.totalCount > 0 || Number(place?.unmet_activity_count || 0) > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-300 min-w-0">
+                {place?.archetype && (
+                  <span className="text-xs text-gray-300 leading-snug break-words">
+                    {place.archetype}
+                  </span>
+                )}
+
+                {canInspect && (
+                  <>
+                    {place?.archetype && (
+                      <span aria-hidden="true" className="text-gray-400">·</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onInspect(place.node_id);
+                      }}
+                      className="inline-flex items-center gap-0.5 text-xs font-medium text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline cursor-pointer"
+                    >
+                      <span className="tabular-nums">
+                        {visibleRoomCount === 1
+                          ? t('atlas.rooms_count', { count: 1, defaultValue: '1 room' })
+                          : t('atlas.rooms_count_plural', { count: visibleRoomCount, defaultValue: `${visibleRoomCount} rooms` })}
+                      </span>
+                      <ChevronRight size={13} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+
+                {featureIcons.map((iconKey) => {
+                  const meta = getAtlasIconMeta(iconKey, t);
+                  return (
+                    <WorldMapIconTooltip
+                      key={`${place?.node_id || placeName}-${iconKey}`}
+                      id={`fac-${place?.node_id || placeName}-${iconKey}`}
+                      icon={meta.icon}
+                      ariaLabel={meta.label}
+                      title={meta.label}
+                      description={meta.description}
+                      className={meta.chipCls}
+                      align="start"
+                      {...tooltipShared}
+                    />
+                  );
+                })}
+
+                {place?.scene_residue && (() => {
+                  const memMeta = getAtlasIconMeta('memory', t);
+                  return (
+                    <WorldMapIconTooltip
+                      key={`fac-${place?.node_id || placeName}-memory`}
+                      id={`fac-${place?.node_id || placeName}-memory`}
+                      icon={memMeta.icon}
+                      ariaLabel={memMeta.label}
+                      title={memMeta.label}
+                      description={place.scene_residue}
+                      className={memMeta.chipCls}
+                      align="start"
+                      {...tooltipShared}
+                    />
+                  );
+                })()}
+
+                {npcSummary.totalCount > 0 && (() => {
+                  const npcMeta = getAtlasIconMeta('npc_summary', t);
+                  const npcLabel = t('atlas.npc_count_title', {
+                    count: npcSummary.totalCount,
+                    defaultValue: `${npcSummary.totalCount} known present`,
+                  });
+                  return (
+                    <WorldMapIconTooltip
+                      key={`fac-${place?.node_id || placeName}-npcs`}
+                      id={`fac-${place?.node_id || placeName}-npcs`}
+                      icon={npcMeta.icon}
+                      label={String(npcSummary.totalCount)}
+                      ariaLabel={npcLabel}
+                      title={npcLabel}
+                      description={npcSummary.summaryText || npcMeta.description}
+                      className={npcMeta.chipCls}
+                      align="start"
+                      {...tooltipShared}
+                    >
+                      {npcSummary.remainingCount > 0 && (
+                        <span className="text-fantasy-accent font-semibold">
+                          {t('world_map.more_npcs', {
+                            count: npcSummary.remainingCount,
+                            defaultValue: `+${npcSummary.remainingCount} more`,
+                          })}
+                        </span>
+                      )}
+                    </WorldMapIconTooltip>
+                  );
+                })()}
+
+                {Number(place?.unmet_activity_count || 0) > 0 && (
+                  <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-white/[0.05] text-gray-300 border border-fantasy-border/35 font-mono leading-none">
+                    👥 +{place.unmet_activity_count}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Right Actions: Optional Inspect › + Travel → (no duplicate Current Location button) */}
-        {(canInspect || !isHere) && (
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {canInspect && (
-              <button
-                type="button"
-                onClick={() => onInspect(place.node_id)}
-                className={`hk-btn hk-btn-ghost border border-fantasy-border/70 ${
-                  useTwoColumnDrawer
-                    ? 'h-8 min-h-[32px] text-xs px-2.5'
-                    : 'min-h-[40px] md:min-h-[34px] text-xs sm:text-sm px-2.5'
-                }`}
-              >
-                <span>{t('atlas.inspect', 'Inspect')}</span>
-                <ChevronRight size={14} aria-hidden="true" />
-              </button>
-            )}
-            {!isHere && (
-              <button
-                type="button"
-                disabled={processingTurn || !canTravel || place?.can_travel === false}
-                title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
-                onClick={() => onTravel?.(destValue)}
-                className={`hk-btn ${
-                  useTwoColumnDrawer
-                    ? 'h-8 min-h-[32px] text-xs px-2.5'
-                    : 'min-h-[40px] md:min-h-[34px] text-xs sm:text-sm px-3'
-                } ${
-                  hasDirectQuest ? 'hk-btn-primary' : 'hk-btn-ghost border border-fantasy-border/70'
-                }`}
-              >
-                <span>{travelLabel}</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </button>
-            )}
+        {/* Right Action: Single Travel button (row itself is clickable to inspect) */}
+        {!isHere && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={processingTurn || !canTravel || place?.can_travel === false}
+              title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTravel?.(destValue);
+              }}
+              className={`hk-btn whitespace-nowrap ${
+                useTwoColumnDrawer
+                  ? 'h-8 min-h-[32px] text-xs px-2.5'
+                  : 'min-h-[38px] md:min-h-[34px] text-xs sm:text-sm px-3'
+              } ${
+                hasDirectQuest ? 'hk-btn-primary' : 'hk-btn-ghost border border-fantasy-border/45'
+              }`}
+            >
+              <span>{travelLabel}</span>
+              <ArrowRight size={13} aria-hidden="true" />
+            </button>
           </div>
         )}
       </div>
 
       {/* Collapsible direct quest objective drawer for un-inspectable facility cards */}
       {!canInspect && hasDirectQuest && isDirectQuestOpen && (
-        <div className="mt-2 pt-2 border-t border-fantasy-border/45 space-y-1.5 min-w-0">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="mt-2 pt-2 border-t border-fantasy-border/25 space-y-1.5 min-w-0"
+        >
           {directQuestMarkers.map((qm, qmIdx) => (
             <p key={qmIdx} className="text-xs text-gray-100 leading-snug hk-atlas-prose break-words">
               {formatMarkerObjective(qm)}
@@ -455,7 +463,7 @@ const WorldMapFacilityRow = ({
               e.stopPropagation();
               setOpenQuestKey(null);
             }}
-            className="text-[11px] font-semibold text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline cursor-pointer"
+            className="text-xs font-semibold text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline cursor-pointer"
           >
             {t('atlas.hide_quest', 'Hide quest')}
           </button>

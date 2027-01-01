@@ -764,6 +764,8 @@ def apply_npc_milestones_persistence_and_ripples(
                 location=cur_loc_val,
                 custom_summary=rom_mem or gen_mem or None,
             )
+            if isinstance(outcome, dict):
+                outcome["_intimate_event_recorded"] = True
         except Exception as _led_err:
             log.warning("Failed to record intimate turn encounter for %s: %s", npc_name, _led_err)
 
@@ -1106,6 +1108,8 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                                 location=str(outcome.get("location") or (session or {}).get("current_location") or ""),
                                 custom_summary=rom_mem or gen_mem or None,
                             )
+                            if isinstance(outcome, dict):
+                                outcome["_intimate_event_recorded"] = True
                         except Exception as _led_err2:
                             log.warning("Failed to record scanned intimate encounter for %s: %s", c_name, _led_err2)
                     if session_id and track == "romantic" and orig_track != "romantic":

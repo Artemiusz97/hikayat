@@ -99,7 +99,9 @@ def _stamp_intimate_choice(
     else:
         c["intent"] = "intimate_act"
         c["ends_dialogue"] = False
-        if any(w in lbl_low for w in ("anal", "pegging", "rear", "anus")):
+        if c.get("pref_ids") and sub_existing and sub_existing != "none":
+            c["sub_intent"] = sub_existing
+        elif any(w in lbl_low for w in ("anal", "pegging", "rear", "anus")):
             c["sub_intent"] = "anal_receive" if any(w in lbl_low for w in ("pegs", "takes you", "into your rear")) else "anal_give"
         elif any(w in lbl_low for w in ("touch yourself", "touch herself", "touch himself", "self-pleasure", "self pleasure", "masturbat")):
             if any(w in lbl_low for w in ("mutual", "together", "each other")):

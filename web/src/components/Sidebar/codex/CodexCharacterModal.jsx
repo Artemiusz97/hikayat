@@ -32,7 +32,6 @@ const CodexCharacterModal = ({
   onJumpToSavedContact = null,
   findLinkedPerson = null,
   onInspectLinkedNpc = null,
-  renderLinkedPerson = null,
   renderBulletPoints = defaultBulletRenderer,
   getRelationshipTier,
   getStandingBadgeClass,
@@ -304,7 +303,6 @@ const CodexCharacterModal = ({
           headerRole={roleSubtitle}
           renderBulletPoints={renderBulletPoints}
           findLinkedPerson={findLinkedPerson}
-          renderLinkedPerson={renderLinkedPerson}
           onJumpToPerson={handleJumpToPerson}
         />
       </div>

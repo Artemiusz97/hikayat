@@ -2312,6 +2312,15 @@ def apply_outcome(
                     _vh_list = [v for v in (_r_ops.get("visual_hydrations") or []) if isinstance(v, dict)]
                     if _vh_list:
                         db.hydrate_world_roster_visuals(session_id, _vh_list)
+                    _pd_bf = _r_ops.get("patron_dwelling_backfill")
+                    if isinstance(_pd_bf, dict) and not session.get("_patron_dwellings_synced_v1"):
+                        db.ensure_session_patron_dwellings_seeded(
+                            int(session_id),
+                            str(_pd_bf.get("scen_key") or session.get("scenario") or "anomalous_incursions"),
+                        )
+                        db.refresh_stale_folklore_contract_schedules(int(session_id))
+                        session["_patron_dwellings_synced_v1"] = True
+                        _deferred_apply_extra["_patron_dwellings_synced_v1"] = True
             except Exception as _ro_err:
                 log.warning("Failed committing staged roster ops: %s", _ro_err)
 
@@ -2719,6 +2728,7 @@ def apply_outcome(
                                     _p_act,
                                     turn_number=_eff_pact_turn,
                                     conn=uow_conn,
+                                    outcome=outcome if isinstance(outcome, dict) else None,
                                 )
                                 if _pact_res.get("spawned_exorcism_boss") and isinstance(outcome, dict):
                                     outcome["nearby_enemies"] = list(session.get("nearby_enemies") or [])
@@ -2756,6 +2766,7 @@ def apply_outcome(
                             actions,
                             turn_number=_eff_pact_turn,
                             conn=uow_conn,
+                            defer_intimate_tithe_check=True,
                         )
                         if _pact_dir_notes and isinstance(outcome, dict):
                             outcome["_pact_stage_directions"] = _pact_dir_notes
@@ -2816,6 +2827,7 @@ def apply_outcome(
                                     )
                             if ext_res.get("extracted") and isinstance(outcome, dict):
                                 outcome["_anomalous_extracted"] = True
+                                outcome["_anomalous_extraction_vitals_persisted"] = True
                                 outcome["location"] = ext_res["destination_location"]
                                 outcome["current_node_id"] = ext_res["destination_node_id"]
                                 outcome["focal_point"] = None
@@ -2903,6 +2915,27 @@ def apply_outcome(
                     snapshot_db=False,
                     deferred_tail_writes=deferred_tail_writes,
                 )
+                if not _in_sim_turn and not _in_des_turn and session_id:
+                    try:
+                        with db.savepoint(uow_conn, "sp_apply_post_social_pact_tithes"):
+                            from mechanics.magic.pacts import (
+                                is_entity_contracts_scenario as _is_ec_ps,
+                                settle_post_social_intimate_pact_tithes,
+                            )
+                            if _is_ec_ps(scen_key):
+                                _eff_ps_turn = resolve_target_turn(ctx, session, outcome)
+                                settle_post_social_intimate_pact_tithes(
+                                    int(session_id),
+                                    session if isinstance(session, dict) else {},
+                                    party,
+                                    outcome if isinstance(outcome, dict) else {},
+                                    turn_number=_eff_ps_turn,
+                                    conn=uow_conn,
+                                )
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception as _ps_pact_err:
+                        log.warning("Failed settling post-social intimate pact tithes: %s", _ps_pact_err)
             if not _in_des_turn:
                 _reduce_factions(session_id, session, outcome, party, first_char_id)
                 _reduce_deterministic_waypoints(session_id, session, outcome, party_uids, actions, ctx=ctx)

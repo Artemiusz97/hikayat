@@ -1102,7 +1102,7 @@ def get_equipped_clothing_affinity_bonus(
                     bonus = 4
                 elif t_val == 2:
                     bonus = 2
-        if isinstance(meta, dict) and isinstance(meta.get("social_profile"), Mapping):
+        if itype in fashion_types and isinstance(meta, dict) and isinstance(meta.get("social_profile"), Mapping):
             try:
                 imp_bonus = int(meta["social_profile"].get("impression_bonus") or 0)
             except (TypeError, ValueError):

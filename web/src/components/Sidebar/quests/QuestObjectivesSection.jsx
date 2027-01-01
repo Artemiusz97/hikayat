@@ -181,20 +181,24 @@ export const normalizeQuestSituationView = (
     const goalSummary = cleanProseLocations(
       sit.goal_summary || (includeObjectiveFallback ? questObj.objective || '' : '')
     );
-    const seenLeadKeys = new Set();
+    const activeSeenLeadKeys = new Set();
     const objectives = (Array.isArray(sit.objectives) ? sit.objectives : [])
       .filter(isVisibleItem)
       .map((obj, idx) => {
         const status = normStatus(obj.status, 'active');
+        const completed = Boolean(obj.completed || status === 'completed' || status === 'done');
+        const failed = Boolean(obj.failed || status === 'failed');
+        const bypassed = Boolean(obj.bypassed || status === 'bypassed');
+        const isTerminal = completed || failed || bypassed;
         const rawLeads = (Array.isArray(obj.leads) ? obj.leads : []).filter(isVisibleItem).map(normalizeLead);
         return {
           obj_id: obj.obj_id ?? obj.id ?? idx,
           label: cleanProseLocations(obj.label || obj.title || obj.text || ''),
           status,
-          completed: Boolean(obj.completed || status === 'completed' || status === 'done'),
-          failed: Boolean(obj.failed || status === 'failed'),
-          bypassed: Boolean(obj.bypassed || status === 'bypassed'),
-          leads: dedupeLeads(rawLeads, seenLeadKeys),
+          completed,
+          failed,
+          bypassed,
+          leads: dedupeLeads(rawLeads, isTerminal ? new Set() : activeSeenLeadKeys),
           alternates: dedupeAlternates(
             (Array.isArray(obj.alternates) ? obj.alternates : [])
               .filter(isVisibleItem)

@@ -45,6 +45,7 @@ _CHILD_STRIPPED_INTIMATE_KEYS = (
     "underwear_revealed", "all_revealed",
     "had_first_time_with_player", "intimate_memories",
     "past_intimate_history", "past_intimate_entries",
+    "intimate_preferences", "combined_turn_ons", "zero_intimate_dislikes",
 )
 
 _APP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
@@ -2336,13 +2337,13 @@ def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str
                 (not existing_app.get("height_pref_seeded") and incoming_app.get("height_pref_seeded"))
                 or (not existing_app.get("physique_pref_seeded") and incoming_app.get("physique_pref_seeded"))
             ):
+                _orig_all = list(existing_app.get("body_likes") or []) + list(existing_app.get("body_dislikes") or [])
                 _add_keys: List[str] = []
-                _cur_all = list(merged.get("body_likes") or []) + list(merged.get("body_dislikes") or [])
                 if not existing_app.get("height_pref_seeded") and incoming_app.get("height_pref_seeded"):
-                    if not any(str(hk).strip().lower() in HEIGHT_PREFERENCE_KEYS for hk in _cur_all):
+                    if not any(str(hk).strip().lower() in HEIGHT_PREFERENCE_KEYS for hk in _orig_all):
                         _add_keys.extend(x for x in v if str(x).strip().lower() in HEIGHT_PREFERENCE_KEYS)
                 if not existing_app.get("physique_pref_seeded") and incoming_app.get("physique_pref_seeded"):
-                    if not any(str(pk).strip().lower() in PHYSIQUE_PREFERENCE_KEYS for pk in _cur_all):
+                    if not any(str(pk).strip().lower() in PHYSIQUE_PREFERENCE_KEYS for pk in _orig_all):
                         _add_keys.extend(x for x in v if str(x).strip().lower() in PHYSIQUE_PREFERENCE_KEYS)
                 if _add_keys:
                     base_likes = list(merged.get("body_likes") or []) + (_add_keys if k == "body_likes" else [])

@@ -1983,7 +1983,11 @@ def split_traits_and_preferences(
         desc=seed_str,
         gender=gender,
     )
-    combined_prefs = likes_out + dislikes_out
+    _kept_dislikes = dislikes_out[:3]
+    _like_budget = max(0, 6 - len(_kept_dislikes))
+    combined_prefs = likes_out[:_like_budget] + _kept_dislikes
+    if len(combined_prefs) < 6 and len(dislikes_out) > len(_kept_dislikes):
+        combined_prefs.extend(dislikes_out[len(_kept_dislikes):6 - len(combined_prefs)])
 
     return traits_out[:3], combined_prefs[:6]
 

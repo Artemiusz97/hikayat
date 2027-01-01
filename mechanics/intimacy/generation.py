@@ -1118,9 +1118,16 @@ def generate_dynamic_intimate_attributes(
     stature: str = "average",
     act_likes_override: str = "",
     fetishes_override: str = "",
+    is_virgin_override: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Dynamically generates coherent sensitive spots, unified intimate_preferences, mirrored legacy fields, 4-track experience, body preferences, and undergarments."""
     has_any_exp, intercourse_val, _ = _roll_openness_base_experience(hash_val, openness)
+    if is_virgin_override is True:
+        intercourse_val = "virgin"
+        has_any_exp = False
+    elif is_virgin_override is False:
+        intercourse_val = "non_virgin"
+        has_any_exp = True
     phys_str, _ = generate_dynamic_turn_ons_and_spots(hash_val, race=race, dynamic=dynamic)
 
     sk_ov = (

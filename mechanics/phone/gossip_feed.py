@@ -909,11 +909,20 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
                     for sp in list_species_for_genre(str(session.get("scenario") or "fantasy")):
                         sp_id = str(sp.get("species_id") or "").strip()
                         sp_name = str(sp.get("name") or "").strip()
+                        sp_disp = str(sp.get("display_name") or "").strip()
                         if not sp_id:
                             continue
-                        candidates = [sp_name.lower(), sp_id.replace("_", " ").lower()]
+                        candidates = [sp_name.lower(), sp_disp.lower(), sp_id.replace("_", " ").lower()]
+                        sp_locales = sp.get("locales")
+                        if isinstance(sp_locales, dict):
+                            for _loc_val in sp_locales.values():
+                                if isinstance(_loc_val, dict) and _loc_val.get("name"):
+                                    candidates.append(str(_loc_val["name"]).strip().lower())
                         if any(
-                            len(cand) >= 4 and re.search(rf"\b{re.escape(cand)}\b", clue_low)
+                            (
+                                (any("\u4e00" <= ch <= "\u9fff" for ch in cand) and len(cand) >= 2 and cand in clue_low)
+                                or (len(cand) >= 4 and re.search(rf"\b{re.escape(cand)}\b", clue_low))
+                            )
                             for cand in candidates
                             if cand
                         ):

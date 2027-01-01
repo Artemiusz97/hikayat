@@ -570,9 +570,21 @@ def check_realm_comms_available(session_id: int, node_id: Optional[str] = None) 
                         pacified = bool(spec.get("site_type") not in ("theme_park_night", "hostile_hq") and site_state.get("pacified"))
                         d_rule = spec.get("domain_rule") if isinstance(spec.get("domain_rule"), Mapping) else {}
                         if not pacified and bool(d_rule.get("combat_jam_comms")):
-                            isolated = True
-                            signal_source = "node_jammed"
-                            reason = f"No Signal — Jammed Area: Live communications are blocked inside {node_name}."
+                            from mechanics.world.anomalies.sites.domain_rules import compute_domain_skill_check_modifiers
+
+                            _h_uid = int(eff_sess.get("host_user_id") or 0)
+                            _h_char = db.get_character(_h_uid, session_id=int(session_id)) if _h_uid else None
+                            _dom_eff = compute_domain_skill_check_modifiers(
+                                int(session_id),
+                                eff_sess,
+                                _h_uid,
+                                _h_char,
+                                "PER",
+                            )
+                            if bool(_dom_eff.get("jam_comms")):
+                                isolated = True
+                                signal_source = "node_jammed"
+                                reason = f"No Signal — Jammed Area: Live communications are blocked inside {node_name}."
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:

@@ -147,8 +147,9 @@ def tick_and_apply_partner_aroused_sources(
     detected_sources: Sequence[str],
     *,
     allow_earn: bool = True,
+    tick_existing: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Tick existing stacks independently (-1t), refresh matched active stacks, and earn at most 1 new stack."""
+    """Tick existing stacks independently (-1t when tick_existing), refresh matched active stacks, and earn at most 1 new stack."""
     existing = normalize_aroused_sources(actor_data.get("aroused_sources"))
     det_ordered = [c for c in AROUSED_SOURCE_PRIORITY if c in set(detected_sources)]
     det_set = set(det_ordered)
@@ -161,7 +162,7 @@ def tick_and_apply_partner_aroused_sources(
             updated.append({"source": src, "turns": AROUSED_STACK_DURATION})
             active_names.add(src)
         else:
-            next_t = int(entry["turns"]) - 1
+            next_t = (int(entry["turns"]) - 1) if tick_existing else int(entry["turns"])
             if next_t > 0:
                 updated.append({"source": src, "turns": next_t})
                 active_names.add(src)

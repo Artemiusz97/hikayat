@@ -326,6 +326,7 @@ const BountyBoardModal = ({
 
         {feedback && (
           <div
+            role={feedback.type === 'error' ? 'alert' : 'status'}
             className={`px-3 py-2 rounded-lg text-xs border flex items-start justify-between gap-2 ${
               feedback.type === 'error'
                 ? 'bg-red-950/60 border-red-700/60 text-red-200'

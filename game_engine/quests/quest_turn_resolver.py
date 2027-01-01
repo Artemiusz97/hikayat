@@ -2359,7 +2359,8 @@ def resolve_quest_combat_outcome(
             turn_number=eff_turn,
             extra_aliases=_quest_dead_aliases,
         )
-    for uid in uids:
+    awarded_gold = final_gold
+    for _uid_idx, uid in enumerate(uids):
         eff_final_gold = final_gold
         try:
             from mechanics.magic.pacts import get_pact_bounty_payout_multiplier, is_entity_contracts_scenario
@@ -2370,6 +2371,8 @@ def resolve_quest_combat_outcome(
             raise
         except Exception:
             pass
+        if _uid_idx == 0:
+            awarded_gold = eff_final_gold
         db.apply_hp_mp_delta(int(uid), gold_delta=eff_final_gold, session_id=session_id)
         db.add_xp(int(uid), final_xp, session_id=session_id)
     db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax, climax)
@@ -2428,7 +2431,7 @@ def resolve_quest_combat_outcome(
         "quest_status": "Completed",
         "outcome_tier": tier,
         "captured_alive": bool(surrendered_enemies and surrender_choice == "capture_alive"),
-        "gold_awarded": final_gold,
+        "gold_awarded": awarded_gold,
         "xp_awarded": final_xp,
         "chapter_transition": ch_res,
     }

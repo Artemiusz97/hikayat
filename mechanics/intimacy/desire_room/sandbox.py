@@ -865,11 +865,13 @@ def _apply_turn_offs_mode(
             d["turn_offs"] = "None"
             d["act_dislikes"] = ""
             d["body_dislikes"] = []
+            d["custom_turn_offs"] = []
             d["zero_intimate_dislikes"] = True
             if isinstance(d.get("intimate_preferences"), dict):
                 _ip_n = dict(d["intimate_preferences"])
                 _ip_n["dislikes"] = []
                 _ip_n["hard_limits"] = []
+                _ip_n["custom_turn_offs"] = []
                 d["intimate_preferences"] = _ip_n
         return
 
@@ -879,6 +881,21 @@ def _apply_turn_offs_mode(
             "fetishes": prof.get("fetishes") or app.get("fetishes") or "",
             "desires_and_kinks": prof.get("desires_and_kinks") or app.get("desires_and_kinks") or "",
             "turn_ons": prof.get("turn_ons") or app.get("turn_ons") or "",
+            "act_likes": prof.get("act_likes") or app.get("act_likes") or "",
+            "act_dislikes": prof.get("act_dislikes") or app.get("act_dislikes") or "",
+            "body_likes": prof.get("body_likes") or app.get("body_likes") or [],
+            "body_dislikes": prof.get("body_dislikes") or app.get("body_dislikes") or [],
+            "custom_turn_ons": prof.get("custom_turn_ons") or app.get("custom_turn_ons") or [],
+            "custom_turn_offs": prof.get("custom_turn_offs") or app.get("custom_turn_offs") or [],
+            "intimate_preferences": (
+                copy.deepcopy(prof["intimate_preferences"])
+                if isinstance(prof.get("intimate_preferences"), dict)
+                else (
+                    copy.deepcopy(app["intimate_preferences"])
+                    if isinstance(app.get("intimate_preferences"), dict)
+                    else None
+                )
+            ),
         }
         _sanitize_strict_discretion_attrs(combined)
         for d in (app, prof):
@@ -888,7 +905,7 @@ def _apply_turn_offs_mode(
             d["turn_ons"] = combined["turn_ons"]
             d["zero_intimate_dislikes"] = False
             if isinstance(combined.get("intimate_preferences"), dict):
-                d["intimate_preferences"] = dict(combined["intimate_preferences"])
+                d["intimate_preferences"] = copy.deepcopy(combined["intimate_preferences"])
         return
 
     seed_h = int(hashlib.md5(f"desire_tune:{eff_sid}:{partner_npc_id}".encode("utf-8")).hexdigest()[:12], 16)
@@ -1056,8 +1073,12 @@ def tune_desire_room_partner(
                     raise ValueError(f"Invalid preference override state for {pid!r}: {st!r}")
                 likes = [x for x in likes if x != pid]
                 dislikes = [x for x in dislikes if x != pid]
+                _spec_po = INTIMATE_PREFERENCE_CATALOG[pid]
                 if st == "like":
-                    likes.append(pid)
+                    if _spec_po.is_kink:
+                        ip_cur["signature_kink"] = pid
+                    else:
+                        likes.append(pid)
                 elif st == "dislike":
                     dislikes.append(pid)
                 if st in ("neutral", "dislike") and ip_cur.get("signature_kink") == pid:
@@ -1220,6 +1241,8 @@ def build_partner_tune_snapshot(
 
             norm_prefs = normalize_intimate_preferences(prof if prof.get("intimate_preferences") else app)
             likes_set = set(norm_prefs.get("likes") or [])
+            if norm_prefs.get("signature_kink"):
+                likes_set.add(str(norm_prefs["signature_kink"]))
             dislikes_set = set(norm_prefs.get("dislikes") or [])
             pref_states = {
                 pid: ("like" if pid in likes_set else ("dislike" if pid in dislikes_set else "neutral"))

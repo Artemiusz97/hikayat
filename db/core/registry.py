@@ -176,8 +176,9 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
     SessionTableSpec(
         name="phone_notification_acks",
         purge_order=25,
-        load_tier=20,
+        load_tier=35,
         include_in_save_slot=True,
+        post_load_hook="remap_phone_notification_ack_signatures",
         rollback_mode="delete_gt_turn",
         rollback_turn_col="updated_turn",
         rollback_result_key="phone_notification_acks_deleted",

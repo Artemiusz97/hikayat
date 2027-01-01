@@ -225,6 +225,7 @@ export const useSettings = (userId) => {
     loading,
     saving,
     error,
+    fetchSettings,
     updateSettings
   };
 };

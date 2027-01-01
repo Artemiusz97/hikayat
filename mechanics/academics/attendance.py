@@ -292,13 +292,33 @@ def resolve_player_homeroom_location(session_id: int, user_id: Optional[int] = N
     target_node_id = ""
     if user_id:
         try:
+            sess_meta_g = db.get_session_meta(sid) or {}
+        except sqlite3.OperationalError:
+            sess_meta_g = {}
+        try:
             char_row = db.get_character(int(user_id), session_id=sid) or {}
         except sqlite3.OperationalError:
             char_row = {}
-        raw_grade = str(char_row.get("grade") or char_row.get("school_grade") or "").strip().lower()
-        if not raw_grade:
-            extra_c = char_row.get("extra") if isinstance(char_row.get("extra"), Mapping) else {}
-            raw_grade = str(extra_c.get("grade") or extra_c.get("school_grade") or "").strip().lower()
+        extra_c = char_row.get("extra") if isinstance(char_row.get("extra"), Mapping) else {}
+        app_c = char_row.get("appearance") if isinstance(char_row.get("appearance"), Mapping) else {}
+        if isinstance(char_row.get("appearance"), str) and char_row["appearance"].strip().startswith("{"):
+            try:
+                _parsed_app_g = json.loads(char_row["appearance"])
+                if isinstance(_parsed_app_g, Mapping):
+                    app_c = _parsed_app_g
+            except (ValueError, TypeError):
+                app_c = {}
+        raw_grade = str(
+            sess_meta_g.get("student_grade")
+            or char_row.get("student_grade")
+            or app_c.get("student_grade")
+            or char_row.get("grade")
+            or char_row.get("school_grade")
+            or extra_c.get("student_grade")
+            or extra_c.get("grade")
+            or extra_c.get("school_grade")
+            or ""
+        ).strip().lower()
         if raw_grade in _GRADE_CLASSROOM_IDS:
             cand_id = _GRADE_CLASSROOM_IDS[raw_grade]
             if cand_id in nodes_by_id:

@@ -26,7 +26,7 @@ High School NPC Schedule:
     * 20:00–07:00 (1200..1439 & 0..419): All students and teachers return home.
 """
 from __future__ import annotations
-from typing import Dict, Any, List, Mapping, Tuple, Optional
+from typing import Dict, Any, List, Mapping, Sequence, Tuple, Optional
 import hashlib
 import json
 import re
@@ -62,6 +62,7 @@ def _is_school_break_day(
     session_id: Optional[int] = None,
     *,
     calendar_ctx: Any = None,
+    active_events: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> bool:
     """Return True if today is a weekday where calendar holidays suspend school classes."""
     if not is_high_school_setting(scen_key) or is_weekend(current_day):
@@ -87,6 +88,7 @@ def _is_school_break_day(
             current_minute=safe_min,
             session_id=safe_sid,
             is_adult_ahs_override=False,
+            active_events=active_events,
         )
         res = bool(
             ovr.get("suspend_school_classes")
@@ -1075,6 +1077,7 @@ def get_npc_schedule_node_ids(
     *,
     calendar_ctx: Any = None,
     nodes_by_id: Optional[Mapping[str, Any]] = None,
+    active_events: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, str]:
     """
     Deterministically computes a schedule dictionary mapping time blocks
@@ -1119,7 +1122,10 @@ def get_npc_schedule_node_ids(
     if is_anom_hs and is_spec_agent and not is_teen_npc:
         is_school = False
     weekend = is_weekend(current_day) or (
-        is_school and _is_school_break_day(scen_key_low, current_day, current_minute, session_id, calendar_ctx=calendar_ctx)
+        is_school and _is_school_break_day(
+            scen_key_low, current_day, current_minute, session_id,
+            calendar_ctx=calendar_ctx, active_events=active_events,
+        )
     )
     name_slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
 
@@ -2349,13 +2355,17 @@ def get_npc_scheduled_node_id(
         current_minute=current_minute,
         session_id=session_id,
         calendar_ctx=calendar_ctx,
+        active_events=active_events,
     )
     base_sched_nid = node_sched.get(block_key, node_sched.get(get_time_block_key(current_minute), node_sched.get("morning", "loc_homeroom")))
 
     in_mandatory_class = (
         is_high_school_setting(scen_key)
         and (not is_weekend(current_day))
-        and (not _is_school_break_day(scen_key, current_day, current_minute, session_id, calendar_ctx=calendar_ctx))
+        and (not _is_school_break_day(
+            scen_key, current_day, current_minute, session_id,
+            calendar_ctx=calendar_ctx, active_events=active_events,
+        ))
         and block_key in ("morning", "class_afternoon")
     )
     if session_id or calendar_ctx is not None:

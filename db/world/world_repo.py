@@ -2895,6 +2895,12 @@ def ensure_session_patron_dwellings_seeded(
                    VALUES (?, ?, ?, 1, 'door', 1, 'blocked', 0)""",
                 (sid, wpid, wid),
             )
+            c.execute(
+                """INSERT OR IGNORE INTO world_edges
+                   (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
+                   VALUES (?, ?, ?, 1, 'door', 1, 'blocked', 0)""",
+                (sid, wid, wpid),
+            )
             nodes_by_id[wid] = {
                 "node_id": wid, "parent_id": wpid, "category": wing.get("category", "restricted_facility"),
                 "access_tier": "open", "curfew_start_min": None, "curfew_end_min": None,
@@ -2957,6 +2963,12 @@ def ensure_session_patron_dwellings_seeded(
                        VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
                     (sid, pid, cid),
                 )
+                c.execute(
+                    """INSERT OR IGNORE INTO world_edges
+                       (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
+                       VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
+                    (sid, cid, pid),
+                )
                 nodes_by_id[cid] = {
                     "node_id": cid, "parent_id": pid,
                     "category": parent_row.get("category") or "restricted_facility",
@@ -3015,6 +3027,7 @@ def ensure_contained_specimen_chamber_node(
     *,
     faction_archetype_key: str = "",
     scen_key: str = "anomalous_incursions",
+    turn_number: int = 0,
     conn: sqlite3.Connection | None = None,
 ) -> str | None:
     """Materialize an isolated containment chamber for a captured sapient procedural anomaly."""
@@ -3074,13 +3087,13 @@ def ensure_contained_specimen_chamber_node(
                (session_id, node_id, parent_id, name, node_type, category, privacy_level,
                 is_enclosed, is_transit_hub, access_tier, atmosphere, is_dynamic, state_json,
                 created_at, space_role, created_turn)
-               VALUES (?, ?, ?, ?, 'ROOM', ?, 'private', 1, 0, ?, ?, 1, ?, ?, 'room', 0)""",
+               VALUES (?, ?, ?, ?, 'ROOM', ?, 'private', 1, 0, ?, ?, 1, ?, ?, 'room', ?)""",
             (
                 sid, chamber_id, eff_parent, spec_label,
                 str(parent_row["category"] or "restricted_facility"),
                 str(parent_row["access_tier"] or "open"),
                 "Sealed containment cell housing a captured sapient anomaly.",
-                json.dumps(st), time.time(),
+                json.dumps(st), time.time(), max(0, int(turn_number or 0)),
             ),
         )
         c.execute(
@@ -3088,6 +3101,12 @@ def ensure_contained_specimen_chamber_node(
                (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
                VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
             (sid, eff_parent, chamber_id),
+        )
+        c.execute(
+            """INSERT OR IGNORE INTO world_edges
+               (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, sound_transmission, has_sightline)
+               VALUES (?, ?, ?, 1, 'soundproof', 1, 'blocked', 0)""",
+            (sid, chamber_id, eff_parent),
         )
         return chamber_id
 

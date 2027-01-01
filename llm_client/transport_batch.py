@@ -21,6 +21,7 @@ from .capabilities import (
     _PENALTY_PARAM_UNSUPPORTED,
     _PREFILL_UNSUPPORTED,
     _REASONING_PARAM_UNSUPPORTED,
+    _apply_openai_prompt_cache_key,
     _backoff_sleep,
     _build_candidate_extra_body,
     _effective_json_max_tokens,
@@ -316,8 +317,11 @@ async def _call_llm_json_live(
                         use_utility=use_utility,
                         is_nsfw=is_nsfw,
                     )
-                    if prompt_cache_key:
-                        kwargs["prompt_cache_key"] = prompt_cache_key
+                    _apply_openai_prompt_cache_key(
+                        kwargs,
+                        prompt_cache_key,
+                        client.chat.completions.create,
+                    )
 
                     def _sync_attempt_timeout() -> None:
                         if timeout is None:
@@ -496,6 +500,12 @@ async def _call_llm_json_live(
                                         _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
                                         tentative_penalty_strip = False
                                     break
+                                except TypeError as type_err:
+                                    if _strip_unsupported_bad_request_params(
+                                        type_err, kwargs, cache_key, model_name, max_tokens
+                                    ):
+                                        continue
+                                    raise
                                 except BadRequestError as bad_req_err:
                                     if continuation_count > 0:
                                         log.warning(
@@ -860,8 +870,11 @@ async def _call_llm_text_live(
                         use_utility=use_utility,
                         is_nsfw=is_nsfw,
                     )
-                    if prompt_cache_key:
-                        kwargs["prompt_cache_key"] = prompt_cache_key
+                    _apply_openai_prompt_cache_key(
+                        kwargs,
+                        prompt_cache_key,
+                        client.chat.completions.create,
+                    )
 
                     response = None
                     for _param_try in range(5):

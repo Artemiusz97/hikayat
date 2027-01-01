@@ -37,6 +37,9 @@ const CharacterGrimoireSection = memo(function CharacterGrimoireSection({
   processingTurn = false,
   highlightedSpellKey = null,
   spellCardRefs = null,
+  pinnedIdsOverride = null,
+  pinBusyIdOverride = null,
+  onTogglePinOverride = null,
 }) {
   const { t } = useTranslation();
   const SkillsIcon = skillsMeta?.icon || Zap;
@@ -67,8 +70,12 @@ const CharacterGrimoireSection = memo(function CharacterGrimoireSection({
     return out;
   }, [character, learnedSpells]);
 
-  const [pinnedIds, setPinnedIds] = useState(serverPinnedIds);
-  const [pinBusyId, setPinBusyId] = useState(null);
+  const [localPinnedIds, setLocalPinnedIds] = useState(serverPinnedIds);
+  const [localPinBusyId, setLocalPinBusyId] = useState(null);
+  const pinnedIds = Array.isArray(pinnedIdsOverride) ? pinnedIdsOverride : localPinnedIds;
+  const pinBusyId = onTogglePinOverride ? pinBusyIdOverride : localPinBusyId;
+  const setPinnedIds = setLocalPinnedIds;
+  const setPinBusyId = setLocalPinBusyId;
   const [artFilter, setArtFilter] = useState('all');
   const [elementFilter, setElementFilter] = useState('all');
   const [pinnedOnly, setPinnedOnly] = useState(false);
@@ -82,7 +89,7 @@ const CharacterGrimoireSection = memo(function CharacterGrimoireSection({
   const [reattuneDoneLocal, setReattuneDoneLocal] = useState(false);
 
   useEffect(() => {
-    setPinnedIds(serverPinnedIds);
+    setLocalPinnedIds(serverPinnedIds);
   }, [serverPinnedIds]);
 
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
@@ -172,6 +179,9 @@ const CharacterGrimoireSection = memo(function CharacterGrimoireSection({
   }, [learnedSpells, pinnedOnly, pinnedSet, artFilter, elementFilter]);
 
   const handleTogglePin = async (spellId) => {
+    if (onTogglePinOverride) {
+      return onTogglePinOverride(spellId);
+    }
     const cleanId = String(spellId || '').trim().toLowerCase();
     if (!cleanId || pinBusyId || !character?.user_id) return;
     const prevPins = pinnedIds;

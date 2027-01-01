@@ -403,7 +403,10 @@
     "base_timing": "Standardowe tempo",
     "baseline_init": "Baza",
     "inspect_short": "Zbadaj",
-    "hide_short": "Ukryj"
+    "hide_short": "Ukryj",
+    "stability_label": "Równowaga",
+    "breached_badge": "Przełamany",
+    "staggered_badge": "Oszołomiony"
   },
   "inventory": {
     "all": "Wszystkie",
@@ -1016,7 +1019,15 @@
     "unawakened_tooltip_desc": "Zwykła osoba bez wrodzonych zdolności. Ma standardowe fizyczne HP z wyłączoną maną (0 MP).",
     "unawakened_tooltip_offense": "Zwykła broń vs. Anomalie: -50% obrażeń · Nie rani Niematerialnych (sprzęt anomalny/żywiołowy omija karę).",
     "unawakened_tooltip_defense": "Otrzymuje +50% obrażeń od Anomalii.",
-    "unawakened_tooltip_party": "Może zostać Kontaktem; nie może dołączyć do drużyny bojowej."
+    "unawakened_tooltip_party": "Może zostać Kontaktem; nie może dołączyć do drużyny bojowej.",
+    "age_label": "Wiek: {{age}}",
+    "vault_facility_label": "Ośrodek skarbca",
+    "category_label": "Kategoria",
+    "safehouse_rest_tip": "Odnów PŻ i PM w kryjówce frakcji",
+    "rest_rep_hint": "Wymaga statusu Lubiany (+1 Rep)",
+    "active_status": "Aktywny",
+    "you_badge": "Ty",
+    "hq_label": "Kwatera"
   },
   "scene": {
     "title": "Scena i Świat",
@@ -1166,10 +1177,10 @@
     "action_in_combat": "W walce",
     "action_in_class": "Na lekcji",
     "action_taking_exam": "Pisze egzamin",
-    "action_giving_oral": "Piesci oralnie",
+    "action_giving_oral": "Pieści oralnie",
     "action_receiving_oral": "Otrzymuje pieszczoty oralne",
     "action_mutual_oral": "Wzajemny oral",
-    "action_using_hands": "Piesci dłońmi",
+    "action_using_hands": "Pieści dłońmi",
     "action_receiving_manual": "Otrzymuje pieszczoty dłońmi",
     "action_intercourse": "Stosunek",
     "action_riding_on_top": "Na górze",
@@ -1274,7 +1285,16 @@
     "aroused_source_sensitive_spot": "Wrażliwe miejsce",
     "aroused_source_kink_desire": "Pragnienie i fetysz",
     "aroused_source_service_act": "Dawanie rozkoszy",
-    "aroused_source_voyeur_watch": "Obserwowanie"
+    "aroused_source_voyeur_watch": "Obserwowanie",
+    "minutes_short": "{{count}} min",
+    "clothing_summary_fully_clothed": "W pełni ubrany",
+    "clothing_summary_disheveled": "Rozczochrany strój",
+    "clothing_summary_underwear_only": "Tylko bielizna",
+    "clothing_summary_topless": "Tors odsłonięty",
+    "clothing_summary_shirtless": "Bez koszuli",
+    "clothing_summary_bottomless": "Bez dołu",
+    "clothing_summary_fully_naked": "Nagi",
+    "resonance_hard_limit": "Twarda granica"
   },
   "conditions": {
     "aroused": "Podekscytowany",
@@ -1764,12 +1784,29 @@
     "group_window_scale": "Okno i skala",
     "group_visual_effects": "Efekty wizualne",
     "window_style": "Styl okna",
+    "hud_layout": "Układ HUD",
+    "hud_layout_style_1": "Styl 1",
+    "hud_layout_style_2": "Styl 2",
+    "hud_layout_style_3": "Styl 3",
+    "hud_layout_desc_style_1": "Przyciski u góry po lewej · Czas, kalendarz i pogoda po prawej.",
+    "hud_layout_desc_style_2": "Przyciski i stan u góry po lewej · Panel sceny przy górnej krawędzi.",
+    "hud_layout_desc_style_3": "Czas, kalendarz i pogoda na środku · Panel sceny przy górnej krawędzi.",
     "timeskip_control": "Sterowanie przeskokiem czasu",
     "timeskip_slider": "Suwak",
     "timeskip_dial": "Tarcza zegara",
     "season_days_short": "{{days}} dni",
     "audio_sfx_group": "Efekty dźwiękowe",
-    "audio_voice_group": "Lektor głosowy"
+    "audio_voice_group": "Lektor głosowy",
+    "telemetry_probe_check_sentinel_structure": "Sparsowano sekcje znacznikowe",
+    "telemetry_probe_check_zero_stat_leak": "Brak surowych statystyk i tagów JSON",
+    "telemetry_probe_check_presence_isolation": "Pominięto nieobecnego NPC",
+    "telemetry_probe_check_choices_valid": "Zwrócono co najmniej 2 wybory",
+    "telemetry_probe_check_language_match": "Zgodność języka",
+    "telemetry_probe_check_json_schema": "Poprawny JSON klasyfikacji akcji",
+    "telemetry_probe_check_valid_stat_intent": "Poprawne pola statystyki i intencji",
+    "telemetry_probe_check_no_refusal": "Brak odmowy w prozie",
+    "telemetry_probe_check_budget_timeout": "Limit czasu testu gotowości",
+    "telemetry_probe_fallback_note": "Zapasowy dla {{model}}"
   },
   "dashboard": {
     "welcome": "Witaj ponownie,",
@@ -2359,7 +2396,10 @@
     "exp_performed_and_received": "Oba",
     "exp_given": "Dawane",
     "exp_given_and_received": "Oba",
-    "awakened_tier_badge": "Przebudzony · P{{tier}}"
+    "awakened_tier_badge": "Przebudzony · P{{tier}}",
+    "hard_limit_badge": "Twarda granica",
+    "size_plain": "Rozmiar",
+    "bust_plain": "Biust"
   },
   "phone": {
     "load_older_messages": "Wczytaj starsze wiadomości",
@@ -2409,7 +2449,15 @@
       "pact_breach": "Alert złamania paktu",
       "tithe_due_soon": "Zbliża się danina paktu",
       "unread_dms": "{{count}} nieprzeczytanych wiadomości",
-      "unread_feed": "{{count}} nowych wpisów"
+      "unread_feed": "{{count}} nowych wpisów",
+      "unread_dms_one": "{{count}} nieprzeczytana wiadomość",
+      "unread_dms_few": "{{count}} nieprzeczytane wiadomości",
+      "unread_dms_many": "{{count}} nieprzeczytanych wiadomości",
+      "unread_dms_other": "{{count}} nieprzeczytanej wiadomości",
+      "unread_feed_one": "{{count}} nowy wpis",
+      "unread_feed_few": "{{count}} nowe wpisy",
+      "unread_feed_many": "{{count}} nowych wpisów",
+      "unread_feed_other": "{{count}} nowego wpisu"
     },
     "apps": {
       "photos": "Skarbiec zdjęć",
@@ -2622,7 +2670,9 @@
       "cat_misc": "Różne",
       "default_item_desc": "Przedmiot z dostawy kurierskiej",
       "offline_catalog": "Sieć kurierska niedostępna bez zasięgu.",
-      "slots_bonus": "+{{count}} slotów"
+      "slots_bonus": "+{{count}} slotów",
+      "quick_equip_failed": "Nie udało się założyć przedmiotu.",
+      "quick_pin_failed": "Nie udało się przypiąć przedmiotu."
     },
     "bounties": {
       "refresh_title": "Odśwież zgłoszenia z biuletynu",
@@ -2972,7 +3022,7 @@
     "gift_btn": "Podaruj"
   },
   "atlas": {
-    "title": "Atlas Świata i Szybka Podróż",
+    "title": "Atlas Świata",
     "active_leads": "⭐ {{count}} Aktywny trop misji",
     "active_leads_plural": "⭐ {{count}} Aktywne tropy misji",
     "current_position": "Aktualna Pozycja:",
@@ -2983,7 +3033,8 @@
     "here": "Tutaj",
     "traveling": "Podróżowanie...",
     "travel": "Podróżuj",
-    "travel_with_tag": "Podróżuj ({{tag}})",
+    "travel_with_tag": "Podróżuj · {{tag}}",
+    "jump_to_current": "Przejdź do obecnej lokalizacji",
     "travel_here": "Podróżuj Tutaj",
     "charting": "Sporządzanie mapy odkrytych regionów i punktów nawigacyjnych...",
     "no_regions_title": "Brak Odkrytych Regionów",
@@ -4169,7 +4220,8 @@
     "op_morning_after_late_start": "Późniejszy start poranny",
     "op_seasonal_venue_pivot": "Zimowe przenosiny do wnętrz",
     "op_sunset_curfew": "Godzina policyjna o {{time}}",
-    "op_storm_shelter_advisory": "Zalecenie schronienia przed burzą"
+    "op_storm_shelter_advisory": "Zalecenie schronienia przed burzą",
+    "today": "Dzisiaj"
   },
   "weather": {
     "arch_clear": "Bezchmurnie",
@@ -4554,6 +4606,11 @@
     "auto_active": "Auto · {{name}}",
     "pattern_only": "Tylko wzór",
     "pattern_only_desc": "Ukryj ilustrację tła dla czystej powierzchni matowego szkła",
+    "scrim_intensity": "Przyciemnienie i odcień motywu",
+    "scrim_intensity_desc": "Dostosuj przyciemnienie motywu i odcień na ilustracji tła. Ustaw 0%, aby zachować oryginalne kolory.",
+    "scrim_off": "Wył.",
+    "scrim_subtle": "Subtelne",
+    "scrim_default": "Domyślne",
     "groups": {
       "sakura": "Kolekcja Sakury",
       "realms": "Światy i menu"

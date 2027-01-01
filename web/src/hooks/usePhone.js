@@ -126,6 +126,8 @@ export const usePhone = (sessionId, user) => {
   const gossipFeedRef = useRef([]);
   const stateSeqRef = useRef(0);
   const stateAbortRef = useRef(null);
+  const ackSeqRef = useRef(0);
+  const ackKeySeqRef = useRef({});
   const activeSessionIdRef = useRef(sessionId);
   activeSessionIdRef.current = sessionId;
   const dmPaginationRef = useRef({});
@@ -935,17 +937,41 @@ export const usePhone = (sessionId, user) => {
     if (!isValidSessionId(sessionId) || !user?.user_id) return null;
     if (!contactNpcId && !markFeedRead && (!acks || Object.keys(acks).length === 0)) return null;
     const reqSid = String(sessionId);
+    const ackSeq = ++ackSeqRef.current;
+    const normContactKey = contactNpcId ? normalizeNpcKey(contactNpcId) : '';
+    const rawContactKey = contactNpcId ? String(contactNpcId).trim().toLowerCase() : '';
+    const ackEntries = acks && typeof acks === 'object' ? Object.keys(acks) : [];
+    const touchedTokens = [];
+    if (normContactKey) touchedTokens.push(`dm:${normContactKey}`);
+    if (rawContactKey && rawContactKey !== normContactKey) touchedTokens.push(`dm:${rawContactKey}`);
+    if (markFeedRead) touchedTokens.push('feed');
+    for (const k of ackEntries) touchedTokens.push(`ack:${k}`);
+    for (const tk of touchedTokens) ackKeySeqRef.current[tk] = ackSeq;
+
+    let snapshotUnreadNorm;
+    let snapshotUnreadRaw;
+    let snapshotFeedCount;
+    const snapshotAcks = {};
+
     setPhoneData((prev) => {
       if (!prev) return prev;
       const nextUnreadDms = { ...(prev.unread_dm_counts || {}) };
       if (contactNpcId) {
-        const normKey = normalizeNpcKey(contactNpcId);
-        delete nextUnreadDms[normKey];
-        delete nextUnreadDms[String(contactNpcId).trim().toLowerCase()];
+        snapshotUnreadNorm = nextUnreadDms[normContactKey];
+        snapshotUnreadRaw = nextUnreadDms[rawContactKey];
+        delete nextUnreadDms[normContactKey];
+        delete nextUnreadDms[rawContactKey];
+      }
+      if (markFeedRead) {
+        snapshotFeedCount = prev.unread_gossip_count ?? 0;
       }
       const nextAcks = acks
-        ? { ...(prev.notification_acks || {}), ...acks }
+        ? { ...(prev.notification_acks || {}) }
         : prev.notification_acks || {};
+      for (const k of ackEntries) {
+        snapshotAcks[k] = nextAcks[k];
+        nextAcks[k] = acks[k];
+      }
       return {
         ...prev,
         unread_dm_counts: nextUnreadDms,
@@ -963,16 +989,54 @@ export const usePhone = (sessionId, user) => {
           ...(acks ? { acks } : {}),
         }),
       });
-      if (data && String(activeSessionIdRef.current) === reqSid) {
+      if (data && String(activeSessionIdRef.current) === reqSid && ackSeq === ackSeqRef.current) {
         setPhoneData((prev) => ({
           ...(prev || {}),
           unread_dm_counts: data.unread_dm_counts ?? prev?.unread_dm_counts ?? {},
           unread_gossip_count: data.unread_gossip_count ?? prev?.unread_gossip_count ?? 0,
+          latest_unread_gossip_cursor:
+            data.latest_unread_gossip_cursor ?? prev?.latest_unread_gossip_cursor ?? 0,
+          latest_unread_dm_cursor:
+            data.latest_unread_dm_cursor ?? prev?.latest_unread_dm_cursor ?? 0,
           notification_acks: data.notification_acks ?? prev?.notification_acks ?? {},
         }));
       }
       return data;
     } catch {
+      if (String(activeSessionIdRef.current) === reqSid) {
+        setPhoneData((prev) => {
+          if (!prev) return prev;
+          const nextUnreadDms = { ...(prev.unread_dm_counts || {}) };
+          if (normContactKey && ackKeySeqRef.current[`dm:${normContactKey}`] === ackSeq) {
+            if (snapshotUnreadNorm !== undefined) nextUnreadDms[normContactKey] = snapshotUnreadNorm;
+            else delete nextUnreadDms[normContactKey];
+          }
+          if (
+            rawContactKey &&
+            rawContactKey !== normContactKey &&
+            ackKeySeqRef.current[`dm:${rawContactKey}`] === ackSeq
+          ) {
+            if (snapshotUnreadRaw !== undefined) nextUnreadDms[rawContactKey] = snapshotUnreadRaw;
+            else delete nextUnreadDms[rawContactKey];
+          }
+          const nextAcks = { ...(prev.notification_acks || {}) };
+          for (const k of ackEntries) {
+            if (ackKeySeqRef.current[`ack:${k}`] === ackSeq) {
+              if (snapshotAcks[k] !== undefined) nextAcks[k] = snapshotAcks[k];
+              else delete nextAcks[k];
+            }
+          }
+          return {
+            ...prev,
+            unread_dm_counts: nextUnreadDms,
+            unread_gossip_count:
+              markFeedRead && ackKeySeqRef.current.feed === ackSeq
+                ? snapshotFeedCount ?? prev.unread_gossip_count ?? 0
+                : prev.unread_gossip_count ?? 0,
+            notification_acks: nextAcks,
+          };
+        });
+      }
       return null;
     }
   }, [sessionId, user?.user_id]);
@@ -980,6 +1044,7 @@ export const usePhone = (sessionId, user) => {
   const sendGift = async (npcId, itemId, note = '') => {
     if (!isValidSessionId(sessionId) || !user?.user_id || !npcId || !itemId) return null;
     const reqSid = String(sessionId);
+    const npcKey = normalizeNpcKey(npcId);
     const data = await apiCall(`/api/phone/${sessionId}/messages/${encodeURIComponent(npcId)}/gift`, {
       method: 'POST',
       body: JSON.stringify({
@@ -989,19 +1054,43 @@ export const usePhone = (sessionId, user) => {
       }),
     });
     if (data && String(activeSessionIdRef.current) === reqSid) {
+      const sameThread = normalizeNpcKey(activeChatNpcRef.current) === npcKey;
+      if (sameThread) {
+        if (dmOlderAbortRef.current) {
+          try {
+            dmOlderAbortRef.current.abort();
+          } catch {}
+          dmOlderAbortRef.current = null;
+        }
+        chatSeqRef.current += 1;
+      }
       if (Array.isArray(data.messages)) {
-        const npcKey = normalizeNpcKey(npcId);
-        chatMessagesRef.current = data.messages;
-        setChatMessages(data.messages);
-        if (npcKey) {
-          setNpcPagination(npcKey, {
-            hasMore: Boolean(data.has_more),
-            nextBeforeId: data.next_before_id ?? null,
-            loadingOlder: false,
-          });
+        const freshMeta = {
+          hasMore: Boolean(data.has_more),
+          nextBeforeId: data.next_before_id ?? null,
+          loadingOlder: false,
+        };
+        if (sameThread) {
+          const prevMeta = dmPaginationRef.current[npcKey] || DEFAULT_DM_PAGINATION;
+          const merged = mergeDmHeadPage(
+            chatMessagesRef.current,
+            data.messages,
+            prevMeta,
+            freshMeta,
+            dmHasPaginatedRef.current.has(npcKey)
+          );
+          chatMessagesRef.current = merged.messages;
+          setChatMessages(merged.messages);
+          if (!merged.keptPaginated) {
+            dmHasPaginatedRef.current.delete(npcKey);
+          }
+          if (npcKey) setNpcPagination(npcKey, merged.meta);
+        } else if (npcKey) {
+          dmHasPaginatedRef.current.delete(npcKey);
+          setNpcPagination(npcKey, freshMeta);
         }
       }
-      if (data.daily_limits) setDailyLimits(data.daily_limits);
+      if (sameThread && data.daily_limits) setDailyLimits(data.daily_limits);
       if (data.unread_dm_counts) {
         setPhoneData((prev) => ({ ...(prev || {}), unread_dm_counts: data.unread_dm_counts }));
       }
@@ -1110,6 +1199,8 @@ export const usePhone = (sessionId, user) => {
     recentIncomingDms: phoneData?.recent_incoming_dms || [],
     unreadDmCounts: phoneData?.unread_dm_counts || {},
     unreadGossipCount: Number(phoneData?.unread_gossip_count || 0),
+    latestUnreadDmCursor: Number(phoneData?.latest_unread_dm_cursor || 0),
+    latestUnreadGossipCursor: Number(phoneData?.latest_unread_gossip_cursor || 0),
     notificationAcks: phoneData?.notification_acks || {},
     mediaGallery: phoneData?.media_gallery || [],
     contacts: phoneData?.contacts || [],

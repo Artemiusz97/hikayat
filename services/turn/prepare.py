@@ -1422,7 +1422,19 @@ async def _reconcile_client_direct_choice(
         cleaned.pop("target_location", None)
 
     # 4. Verified World Node Fast-Travel
-    if cleaned.get("target_node_id") and session_id:
+    _ft_req_intent = str(cleaned.get("intent") or req_intent or "").strip().lower()
+    _ft_allow_intents = frozenset({
+        "", "fast_travel", "move", "move_location", "travel", "navigate",
+        "enter_location", "exit_location", "go_to", "return_home",
+    })
+    _ft_is_move_cat = (
+        str(cleaned.get("action_category") or "").strip().lower() == "movement"
+        and _ft_req_intent not in (
+            "pact_commune", "pact_seal", "pact_deepen", "pact_sever",
+            "pact_haggle", "pact_deaths_door", "pact_provoke_wild",
+        )
+    )
+    if cleaned.get("target_node_id") and session_id and (_ft_req_intent in _ft_allow_intents or _ft_is_move_cat):
         cand_nid = str(cleaned["target_node_id"])
         curr_nid_ft = (session.get("current_node_id") if isinstance(session, dict) else None) or ""
         curr_loc_ft = (session.get("current_location") if isinstance(session, dict) else None) or ""
@@ -1552,16 +1564,28 @@ async def _reconcile_client_direct_choice(
                     _at_shrine_clinic_dc if _pact_channel_dc == "shrine_clinic" else (pact_pid in _present_pids)
                 )
             elif raw_intent == "pact_deaths_door":
-                _pact_eligible = bool(active_enemies) and (0 < _cur_hp_dc <= max(1, int(_max_hp_dc * 0.20)))
+                from mechanics.magic.pacts import DEATHS_DOOR_PATRON_IDS as _DD_PIDS_DC
+                _pact_eligible = (
+                    bool(active_enemies)
+                    and (pact_pid in _DD_PIDS_DC)
+                    and (0 < _cur_hp_dc <= max(1, int(_max_hp_dc * 0.20)))
+                )
             elif raw_intent == "pact_commune":
                 _pact_eligible = not active_enemies
+
+            if _pact_eligible and raw_intent == "pact_haggle":
+                from mechanics.magic.pacts.turn_actions import _has_haggled_patron as _has_hag_dc
+                if _has_hag_dc(_sess_dc, pact_pid):
+                    _pact_eligible = False
 
             if _pact_eligible:
                 cleaned["intent"] = raw_intent
                 cleaned["patron_id"] = pact_pid
                 if raw_dc.get("payment_mode") or cleaned.get("payment_mode"):
                     cleaned["payment_mode"] = str(cleaned.get("payment_mode") or raw_dc.get("payment_mode") or "auto").strip().lower()
-                if raw_dc.get("pact_tier") or cleaned.get("pact_tier"):
+                if raw_intent == "pact_deaths_door":
+                    cleaned["pact_tier"] = 1
+                elif raw_dc.get("pact_tier") or cleaned.get("pact_tier"):
                     cleaned["pact_tier"] = max(1, min(3, _safe_int(cleaned.get("pact_tier") or raw_dc.get("pact_tier"), 1)))
                 if raw_dc.get("pact_channel") or cleaned.get("pact_channel"):
                     cleaned["pact_channel"] = _pact_channel_dc
@@ -1570,8 +1594,13 @@ async def _reconcile_client_direct_choice(
                     cleaned["skip_minutes"] = max(15, _safe_int(cleaned.get("skip_minutes"), 15))
                 if raw_intent == "pact_haggle":
                     _h_syn = "CHA"
+                    _h_req_dc = 6
                     try:
-                        from mechanics.magic.pacts import get_patron_by_id as _get_pat_h
+                        from mechanics.magic.pacts import (
+                            evaluate_patron_appraisal as _epa_dc,
+                            get_patron_by_id as _get_pat_h,
+                        )
+                        from mechanics.magic.pacts.turn_actions import _get_haggle_override_state as _get_hag_ov_dc
                         _h_pat = _get_pat_h(
                             pact_pid,
                             scenario_or_key=str(_sess_dc.get("scenario") or char.get("scenario") or ""),
@@ -1581,14 +1610,20 @@ async def _reconcile_client_direct_choice(
                             _cand_syn = str(_h_pat.get("synergy_stat") or "CHA").strip().upper()
                             if _cand_syn in db.STAT_COLUMN:
                                 _h_syn = _cand_syn
+                            _eff_app_dc = (
+                                _get_hag_ov_dc(_sess_dc, pact_pid)
+                                or str((_epa_dc(char, _h_pat) or {}).get("state") or "neutral")
+                            )
+                            _h_req_dc = 7 if _eff_app_dc == "disdained" else 6
                     except (NameError, UnboundLocalError, ImportError):
                         raise
                     except Exception:
                         _h_syn = "CHA"
+                        _h_req_dc = 6
                     _raw_h_stat = str(raw_dc.get("stat") or "").strip().upper()
                     h_stat = _raw_h_stat if _raw_h_stat in (_h_syn, "CHA") else _h_syn
                     cleaned["stat"] = h_stat
-                    cleaned["requirement"] = max(5, min(10, _safe_int(raw_dc.get("requirement"), 6)))
+                    cleaned["requirement"] = _h_req_dc
                 else:
                     cleaned["stat"] = "NONE"
                     cleaned["requirement"] = 0
@@ -1603,6 +1638,7 @@ async def _reconcile_client_direct_choice(
             from mechanics.magic.pacts import (
                 classify_freeform_patron_intent,
                 is_patron_entity_actor,
+                match_hostile_patron_target,
             )
             _pat_npcs_now = [
                 n for n in (session.get("current_npcs") or ())
@@ -1618,16 +1654,29 @@ async def _reconcile_client_direct_choice(
                     if _p_int == "pact_commune":
                         cleaned["skip_minutes"] = 15
                     if _p_int == "pact_haggle":
-                        _syn = str(_pat_npcs_now[0].get("synergy_stat") or "CHA").upper()
+                        _h_target = next((p for p in _pat_npcs_now if str(p.get("patron_id") or "") == _p_id), _pat_npcs_now[0])
+                        _syn = str(_h_target.get("synergy_stat") or "CHA").upper()
                         cleaned["stat"] = _syn if _syn in db.STAT_COLUMN else "CHA"
-                        cleaned["requirement"] = 6
+                        _h_req = 6
+                        try:
+                            from mechanics.magic.pacts import evaluate_patron_appraisal as _epa_ff, get_patron_by_id as _gp_ff
+                            _pat_ff = _gp_ff(_p_id, scenario_or_key=str(session.get("scenario") or char.get("scenario") or ""), contained_records=list(session.get("contained_anomalies_log") or []))
+                            if isinstance(_pat_ff, dict):
+                                from mechanics.magic.pacts.turn_actions import _get_haggle_override_state as _get_hag_ov_ff
+                                _h_app = _get_hag_ov_ff(session, _p_id) or str((_epa_ff(char, _pat_ff) or {}).get("state") or "neutral")
+                                _h_req = 7 if _h_app == "disdained" else 6
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            _h_req = 6
+                        cleaned["requirement"] = _h_req
                     else:
                         cleaned["stat"] = "NONE"
                         cleaned["requirement"] = 0
                     cleaned["label"] = raw_lbl
                     return cleaned
-                if re.search(r"\b(attack|strike|slash|shoot|stab|kill|hit|punch|assault|ambush)\b", raw_lbl, re.IGNORECASE):
-                    _t_pn = _pat_npcs_now[0]
+                _t_pn = match_hostile_patron_target(raw_lbl, _pat_npcs_now)
+                if _t_pn is not None:
                     if _t_pn.get("is_containment_chamber"):
                         cleaned["intent"] = "pact_ward_glass_blocked"
                         cleaned["patron_id"] = str(_t_pn.get("patron_id") or "")
@@ -2881,8 +2930,11 @@ async def prepare_and_roll_action(
                 try:
                     from mechanics.magic.pacts import (
                         classify_freeform_patron_intent as _cls_free_pat_cust,
+                        evaluate_patron_appraisal as _epa_cust,
+                        get_patron_by_id as _gp_cust,
                         is_entity_contracts_scenario as _is_ec_cust,
                         is_patron_entity_actor as _is_pat_cust,
+                        match_hostile_patron_target as _match_hostile_pat_cust,
                     )
                     if _is_ec_cust(session.get("scenario", "")):
                         _pat_npcs_cust = [
@@ -2893,31 +2945,44 @@ async def prepare_and_roll_action(
                             _cls_p_cust = _cls_free_pat_cust(custom_text, _pat_npcs_cust)
                             if _cls_p_cust is not None:
                                 _p_int_c, _p_id_c = _cls_p_cust
-                                _syn_c = str(_pat_npcs_cust[0].get("synergy_stat") or "CHA").strip().upper()
+                                _t_h_c = next((p for p in _pat_npcs_cust if str(p.get("patron_id") or "") == _p_id_c), _pat_npcs_cust[0])
+                                _syn_c = str(_t_h_c.get("synergy_stat") or "CHA").strip().upper()
+                                _h_req_c = 6
+                                if _p_int_c == "pact_haggle":
+                                    _pat_c_obj = _gp_cust(
+                                        _p_id_c,
+                                        scenario_or_key=str(session.get("scenario") or ""),
+                                        contained_records=list(session.get("contained_anomalies_log") or []),
+                                    )
+                                    if isinstance(_pat_c_obj, dict) and isinstance(char, dict):
+                                        from mechanics.magic.pacts.turn_actions import _get_haggle_override_state as _get_hag_ov_c
+                                        _h_app_c = _get_hag_ov_c(session, _p_id_c) or str((_epa_cust(char, _pat_c_obj) or {}).get("state") or "neutral")
+                                        _h_req_c = 7 if _h_app_c == "disdained" else 6
                                 _matched_patron_free = {
                                     "fast_path": True,
                                     "intent": _p_int_c,
                                     "patron_id": _p_id_c,
                                     "mp_cost": 0,
                                     "stat": (_syn_c if _syn_c in db.STAT_COLUMN else "CHA") if _p_int_c == "pact_haggle" else "NONE",
-                                    "requirement": 6 if _p_int_c == "pact_haggle" else 0,
+                                    "requirement": _h_req_c if _p_int_c == "pact_haggle" else 0,
                                     "label": custom_text,
                                     "text": custom_text,
                                 }
                                 if _p_int_c == "pact_commune":
                                     _matched_patron_free["skip_minutes"] = 15
-                            elif re.search(r"\b(attack|strike|slash|shoot|stab|kill|hit|punch|assault|ambush)\b", custom_text, re.IGNORECASE):
-                                _t_pn_c = _pat_npcs_cust[0]
-                                _matched_patron_free = {
-                                    "fast_path": True,
-                                    "intent": "pact_ward_glass_blocked" if _t_pn_c.get("is_containment_chamber") else "pact_provoke_wild",
-                                    "patron_id": str(_t_pn_c.get("patron_id") or ""),
-                                    "stat": "NONE",
-                                    "requirement": 0,
-                                    "mp_cost": 0,
-                                    "label": custom_text,
-                                    "text": custom_text,
-                                }
+                            else:
+                                _t_pn_c = _match_hostile_pat_cust(custom_text, _pat_npcs_cust)
+                                if _t_pn_c is not None:
+                                    _matched_patron_free = {
+                                        "fast_path": True,
+                                        "intent": "pact_ward_glass_blocked" if _t_pn_c.get("is_containment_chamber") else "pact_provoke_wild",
+                                        "patron_id": str(_t_pn_c.get("patron_id") or ""),
+                                        "stat": "NONE",
+                                        "requirement": 0,
+                                        "mp_cost": 0,
+                                        "label": custom_text,
+                                        "text": custom_text,
+                                    }
                 except (NameError, UnboundLocalError, ImportError):
                     raise
                 except Exception:

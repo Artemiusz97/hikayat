@@ -337,7 +337,23 @@ def ensure_combatant_loadout(
     if not isinstance(entity.get("skill_cooldowns"), dict):
         entity["skill_cooldowns"] = {}
 
-    arch_name = str(entity.get("archetype") or entity.get("combat_archetype") or "Skirmisher").strip()
+    raw_arch = str(entity.get("archetype") or entity.get("combat_archetype") or "").strip()
+    raw_role_hint = str(entity.get("role") or entity.get("role_id") or "").strip()
+    if not raw_arch:
+        e_name_low = str(entity.get("name") or "").strip().lower()
+        e_intent_low = str(entity.get("intent_code") or "").strip().lower()
+        if (
+            "caster" in raw_role_hint.lower()
+            or e_intent_low == "magic"
+            or bool(entity.get("signature_spells"))
+            or any(k in e_name_low for k in ("mage", "wizard", "witch", "sorcer", "warlock", "shaman", "caster", "lich", "arcanist"))
+        ):
+            raw_arch = "Caster"
+        elif raw_role_hint:
+            raw_arch = raw_role_hint
+        else:
+            raw_arch = "Skirmisher"
+    arch_name = raw_arch
     if "weapon_profile" not in entity or "armor_profile" not in entity:
         try:
             from .enemies import get_enemy_armor_profile, get_enemy_weapon_profile
@@ -406,7 +422,7 @@ def ensure_combatant_loadout(
         if not has_magic:
             return existing
 
-    role = _normalize_loadout_role(arch_name, str(entity.get("role") or ""))
+    role = _normalize_loadout_role(arch_name, raw_role_hint)
     if not entity.get("archetype") and not entity.get("combat_archetype"):
         entity["archetype"] = role.capitalize()
     lvl = max(1, int(entity.get("level") or 1))

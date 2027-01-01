@@ -403,7 +403,10 @@
     "base_timing": "基础节奏",
     "baseline_init": "基础",
     "inspect_short": "查看",
-    "hide_short": "收起"
+    "hide_short": "收起",
+    "stability_label": "架势",
+    "breached_badge": "破防",
+    "staggered_badge": "失衡"
   },
   "inventory": {
     "all": "全部物品",
@@ -1016,7 +1019,15 @@
     "unawakened_tooltip_desc": "没有天生特殊能力的普通人。按标准属性计算生命值，无魔力（0 MP）。",
     "unawakened_tooltip_offense": "凡俗武器对异常：-50% 伤害 · 无法伤害无实体异常（异常/元素装备可绕过）。",
     "unawakened_tooltip_defense": "受到异常攻击时承受 +50% 伤害。",
-    "unawakened_tooltip_party": "可结交为联系人，无法加入外勤小队。"
+    "unawakened_tooltip_party": "可结交为联系人，无法加入外勤小队。",
+    "age_label": "{{age}}岁",
+    "vault_facility_label": "收容设施",
+    "category_label": "类别",
+    "safehouse_rest_tip": "在阵营安全屋恢复生命与法力",
+    "rest_rep_hint": "需要“受喜”声望（+1 声望）",
+    "active_status": "已激活",
+    "you_badge": "你",
+    "hq_label": "总部"
   },
   "scene": {
     "title": "场景与世界",
@@ -1274,7 +1285,16 @@
     "aroused_source_sensitive_spot": "敏感部位",
     "aroused_source_kink_desire": "癖好与渴望",
     "aroused_source_service_act": "取悦对方",
-    "aroused_source_voyeur_watch": "旁观"
+    "aroused_source_voyeur_watch": "旁观",
+    "minutes_short": "{{count}} 分钟",
+    "clothing_summary_fully_clothed": "衣着完整",
+    "clothing_summary_disheveled": "衣衫凌乱",
+    "clothing_summary_underwear_only": "仅着内衣",
+    "clothing_summary_topless": "上身赤裸",
+    "clothing_summary_shirtless": "赤裸上身",
+    "clothing_summary_bottomless": "下身赤裸",
+    "clothing_summary_fully_naked": "全身赤裸",
+    "resonance_hard_limit": "绝对底线"
   },
   "conditions": {
     "aroused": "动情",
@@ -1764,12 +1784,29 @@
     "group_window_scale": "窗口与缩放",
     "group_visual_effects": "视觉效果",
     "window_style": "窗口样式",
+    "hud_layout": "界面布局",
+    "hud_layout_style_1": "样式 1",
+    "hud_layout_style_2": "样式 2",
+    "hud_layout_style_3": "样式 3",
+    "hud_layout_desc_style_1": "按钮在左上角 · 时间、日历与天气在右上角。",
+    "hud_layout_desc_style_2": "按钮与状态在左上角 · 场景侧栏贴顶对齐。",
+    "hud_layout_desc_style_3": "时间、日历与天气居中 · 场景侧栏贴顶对齐。",
     "timeskip_control": "时间跳转控件",
     "timeskip_slider": "滑块",
     "timeskip_dial": "时钟表盘",
     "season_days_short": "{{days}}天",
     "audio_sfx_group": "音效",
-    "audio_voice_group": "语音朗读"
+    "audio_voice_group": "语音朗读",
+    "telemetry_probe_check_sentinel_structure": "已解析标记分区",
+    "telemetry_probe_check_zero_stat_leak": "无原始数值或 JSON 标签",
+    "telemetry_probe_check_presence_isolation": "已忽略不在场 NPC",
+    "telemetry_probe_check_choices_valid": "至少返回 2 个选项",
+    "telemetry_probe_check_language_match": "语言匹配",
+    "telemetry_probe_check_json_schema": "有效的动作分类 JSON",
+    "telemetry_probe_check_valid_stat_intent": "有效的属性与意图字段",
+    "telemetry_probe_check_no_refusal": "未检测到拒绝回复",
+    "telemetry_probe_check_budget_timeout": "就绪检测超时限制",
+    "telemetry_probe_fallback_note": "{{model}} 的备用模型"
   },
   "dashboard": {
     "welcome": "欢迎归来，",
@@ -2359,7 +2396,10 @@
     "exp_performed_and_received": "双向",
     "exp_given": "主动方",
     "exp_given_and_received": "双向",
-    "awakened_tier_badge": "觉醒者 · T{{tier}}"
+    "awakened_tier_badge": "觉醒者 · T{{tier}}",
+    "hard_limit_badge": "绝对底线",
+    "size_plain": "尺寸",
+    "bust_plain": "胸围"
   },
   "phone": {
     "load_older_messages": "加载更早的消息",
@@ -2409,7 +2449,15 @@
       "pact_breach": "契约违背警报",
       "tithe_due_soon": "契约贡品即将到期",
       "unread_dms": "{{count}} 条未读消息",
-      "unread_feed": "{{count}} 条新动态"
+      "unread_feed": "{{count}} 条新动态",
+      "unread_dms_one": "{{count}} 条未读消息",
+      "unread_dms_few": "{{count}} 条未读消息",
+      "unread_dms_many": "{{count}} 条未读消息",
+      "unread_dms_other": "{{count}} 条未读消息",
+      "unread_feed_one": "{{count}} 条新动态",
+      "unread_feed_few": "{{count}} 条新动态",
+      "unread_feed_many": "{{count}} 条新动态",
+      "unread_feed_other": "{{count}} 条新动态"
     },
     "apps": {
       "photos": "照片保险库",
@@ -2622,7 +2670,9 @@
       "cat_misc": "杂物",
       "default_item_desc": "快递配送物品",
       "offline_catalog": "离线时无法连接快递网络。",
-      "slots_bonus": "+{{count}} 格"
+      "slots_bonus": "+{{count}} 格",
+      "quick_equip_failed": "无法装备物品。",
+      "quick_pin_failed": "无法固定物品。"
     },
     "bounties": {
       "refresh_title": "刷新公告栏委托",
@@ -2972,7 +3022,7 @@
     "gift_btn": "赠送"
   },
   "atlas": {
-    "title": "世界地图与快速旅行",
+    "title": "世界地图",
     "active_leads": "⭐ {{count}} 个进行中的任务线索",
     "active_leads_plural": "⭐ {{count}} 个进行中的任务线索",
     "current_position": "当前位置：",
@@ -2983,7 +3033,8 @@
     "here": "此处",
     "traveling": "旅行中...",
     "travel": "前往",
-    "travel_with_tag": "前往（{{tag}}）",
+    "travel_with_tag": "前往 · {{tag}}",
+    "jump_to_current": "跳转至当前位置",
     "travel_here": "前往此处",
     "charting": "正在绘制已发现的区域与路线点...",
     "no_regions_title": "尚未绘制任何区域",
@@ -4169,7 +4220,8 @@
     "op_morning_after_late_start": "次日推迟开门",
     "op_seasonal_venue_pivot": "冬季转入室内",
     "op_sunset_curfew": "{{time}} 起宵禁",
-    "op_storm_shelter_advisory": "风暴避险提示"
+    "op_storm_shelter_advisory": "风暴避险提示",
+    "today": "今天"
   },
   "weather": {
     "arch_clear": "晴朗",
@@ -4554,6 +4606,11 @@
     "auto_active": "自动 · {{name}}",
     "pattern_only": "仅显示纹理",
     "pattern_only_desc": "隐藏背景插画，呈现纯净的磨砂玻璃质感",
+    "scrim_intensity": "背景遮罩与主题色调",
+    "scrim_intensity_desc": "调节背景插画上的主题压暗与氛围色调。设为 0% 可呈现原图色彩。",
+    "scrim_off": "关闭",
+    "scrim_subtle": "柔和",
+    "scrim_default": "默认",
     "groups": {
       "sakura": "樱花系列",
       "realms": "世界与主菜单"

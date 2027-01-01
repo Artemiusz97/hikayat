@@ -113,7 +113,7 @@ export const getNonDefaultAccessBadge = (accessBadge, isCurfewActive, scheduleLo
   }
 
   let label = accessBadge;
-  let cls = 'bg-black/45 text-gray-300 border-fantasy-border/60';
+  let cls = 'bg-white/[0.06] text-gray-200 border-fantasy-border/50';
   let iconOnly = false;
   let iconKey = '';
   if (isForSale) {
@@ -153,6 +153,20 @@ export const textMatchesQuery = (text, q) => Boolean(text && String(text).toLowe
 
 export const isContainerSpaceRole = (node) =>
   node?.space_role === 'unit' || node?.space_role === 'wing';
+
+const findCurrentRoomPath = (nodes, trail = []) => {
+  if (!Array.isArray(nodes)) return null;
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    const nextTrail = [...trail, node];
+    if (node.is_current_room) return nextTrail;
+    if (!node.unit_interior_hidden && Array.isArray(node.children) && node.children.length > 0) {
+      const hit = findCurrentRoomPath(node.children, nextTrail);
+      if (hit) return hit;
+    }
+  }
+  return null;
+};
 
 const roomNodeHasQuest = (node) =>
   Boolean(
@@ -930,6 +944,59 @@ export function useWorldMapModel({
     }));
   }, []);
 
+  const handleJumpToCurrentLocation = useCallback(() => {
+    const cdp = mapData?.current_drill_path || null;
+    const currentZone =
+      (cdp?.zone_name && zones.find(z => z.zone_name === cdp.zone_name)) ||
+      zones.find(z => z.is_current) ||
+      zones[0] ||
+      null;
+    if (!currentZone) return;
+
+    setSelectedZone(currentZone.zone_name);
+    setLeftTab('regions');
+    setSearchQuery('');
+    setQuickFilter('all');
+    setActiveTooltip(null);
+
+    const curFac =
+      (cdp?.facility_node_id && findFacilityByPlace(currentZone, { facilityNodeId: cdp.facility_node_id })) ||
+      (currentZone.primary_locations || []).find(p => p.is_current_place) ||
+      null;
+
+    if (curFac?.node_id) {
+      const expandIds = {};
+      let leafName = '';
+      if (Array.isArray(curFac.room_tree)) {
+        const roomPath =
+          (cdp?.room_node_id && findRoomPathInTree(curFac.room_tree, { nodeId: cdp.room_node_id })) ||
+          findCurrentRoomPath(curFac.room_tree);
+        if (roomPath && roomPath.length > 0) {
+          for (let i = 0; i < roomPath.length - 1; i += 1) {
+            if (roomPath[i]?.node_id) expandIds[roomPath[i].node_id] = true;
+          }
+          leafName = roomPath[roomPath.length - 1]?.name || '';
+        }
+      }
+      setDrillStack([curFac.node_id]);
+      if (Object.keys(expandIds).length > 0) {
+        setExpandedRoomIds(prev => ({ ...prev, ...expandIds }));
+      }
+      setHighlightedTarget({
+        zoneName: currentZone.zone_name,
+        placeName: curFac.name || '',
+        subName: leafName,
+      });
+    } else {
+      setDrillStack([]);
+      setHighlightedTarget(null);
+    }
+
+    if (isCompact) {
+      setMobileView('detail');
+    }
+  }, [mapData?.current_drill_path, zones, isCompact]);
+
   const handleLocateQuest = (qd) => {
     if (!qd) return;
     setSelectedZone(qd.zone_name);
@@ -1086,6 +1153,7 @@ export function useWorldMapModel({
     otherMatchingFacilitiesCount,
     handleTravel,
     handleSelectZone,
+    handleJumpToCurrentLocation,
     handleLocateQuest,
     togglePlaceExpanded,
     cleanCurrLoc,

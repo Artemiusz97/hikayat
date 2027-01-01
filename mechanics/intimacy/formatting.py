@@ -2241,8 +2241,8 @@ def format_intimate_profile_sections(
         _sp = INTIMATE_PREFERENCE_CATALOG.get(_pid)
         if not _sp:
             continue
-        _flag_ok = bool(act_revealed if _sp.domain == "acts_positions" else desires_revealed)
-        _cat_d = disc_act_prefs_set if _sp.domain == "acts_positions" else disc_desires_set
+        _flag_ok = bool(act_revealed if _sp.domain in ("acts_positions", "pacing_style_kink") else desires_revealed)
+        _cat_d = disc_act_prefs_set if _sp.domain in ("acts_positions", "pacing_style_kink") else disc_desires_set
         if _is_pref_visible(_pid, _sp.name, flag_ok=_flag_ok, cat_disc=_cat_d):
             _u_likes_out.append({
                 "id": _pid,

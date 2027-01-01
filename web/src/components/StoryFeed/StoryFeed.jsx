@@ -263,6 +263,9 @@ const StoryFeed = ({
         ? firstComp
         : firstComp?.name || firstComp?.npc_name || '';
     const weatherRaw =
+      currentScene?.weather?.active?.archetype ||
+      currentScene?.weather?.active?.label ||
+      currentScene?.weather?.active?.condition ||
       currentScene?.weather?.archetype ||
       currentScene?.weather?.label ||
       currentScene?.weather?.condition ||
@@ -270,7 +273,7 @@ const StoryFeed = ({
       '';
     return {
       inCombat: activeMonsters.some((m) => Number(m?.hp ?? 1) > 0),
-      inStealth: Boolean(currentScene?.stealth_state?.active),
+      inStealth: Boolean(currentScene?.stealth_state?.is_hidden || currentScene?.stealth_state?.active),
       dialoguePartner: conversationLock || '',
       companionName: compName,
       weather: weatherRaw,
@@ -284,6 +287,10 @@ const StoryFeed = ({
     currentScene?.party_npcs,
     currentScene?.scenario,
     currentScene?.stealth_state?.active,
+    currentScene?.stealth_state?.is_hidden,
+    currentScene?.weather?.active?.archetype,
+    currentScene?.weather?.active?.condition,
+    currentScene?.weather?.active?.label,
     currentScene?.weather?.archetype,
     currentScene?.weather?.condition,
     currentScene?.weather?.label,
@@ -321,7 +328,7 @@ const StoryFeed = ({
       {showCompactCombatStrip && compactCombatMode && activeMonsters.length > 0 && (
         <div
           data-testid="compact-combat-strip"
-          className="shrink-0 border-b border-fantasy-border/25 px-4 py-2 space-y-1.5"
+          className="shrink-0 max-h-[min(14rem,36dvh)] overflow-y-auto overscroll-contain custom-scrollbar border-b border-fantasy-border/25 px-4 py-2 space-y-1.5"
         >
           <div className="max-w-[70ch] mx-auto space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -371,6 +378,30 @@ const StoryFeed = ({
 
             {compactInspectOpen && compactTargetObj && (
               <div className="pt-1.5 border-t border-fantasy-border/20 space-y-2">
+                {(compactTargetObj.stability != null ||
+                  compactTargetObj.is_breached ||
+                  compactTargetObj.is_staggered) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                    {compactTargetObj.stability != null && (
+                      <span className="hk-chip bg-amber-950/50 text-amber-200 border border-amber-500/40 tabular-nums">
+                        {t('combat.stability_label', 'Poise')}: {Math.max(0, Number(compactTargetObj.stability))}
+                        {compactTargetObj.max_stability != null
+                          ? `/${Math.max(1, Number(compactTargetObj.max_stability))}`
+                          : ''}
+                      </span>
+                    )}
+                    {compactTargetObj.is_breached && (
+                      <span className="hk-chip bg-red-950/60 text-red-200 border border-red-500/50 font-semibold uppercase">
+                        {t('combat.breached_badge', 'Breached')}
+                      </span>
+                    )}
+                    {compactTargetObj.is_staggered && (
+                      <span className="hk-chip bg-amber-950/60 text-amber-200 border border-amber-400/50 font-semibold uppercase">
+                        {t('combat.staggered_badge', 'Staggered')}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <EnemyTacticalCard
                   enemy={compactTargetObj}
                   scenario={currentScene?.scenario}

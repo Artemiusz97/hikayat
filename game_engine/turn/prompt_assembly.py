@@ -1778,29 +1778,52 @@ async def assemble_and_call_turn_llm(
     if len(_oh_eligible_pool) >= 2 and _oh_cadence_ok:
         _oh_ep_matrix: dict[str, Any] = {}
         _oh_social_ties: list[dict[str, Any]] = []
+        _oh_contacts: list[dict[str, Any]] | None = (
+            session.get("contacts")
+            if isinstance(session, Mapping) and isinstance(session.get("contacts"), list)
+            else None
+        )
         if _oh_sid:
-            _oh_actor_keys = [
-                re.sub(r"\s+", "_", nm.strip().lower())
-                for nm in _oh_eligible_pool
-                if nm.strip()
-            ] + [nm.strip().lower() for nm in _oh_eligible_pool if nm.strip()]
+            from mechanics.social.epistemic.epistemic_propagation import _actor_key as _ep_actor_key
 
-            def _load_overhear_context() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+            _oh_actor_keys = list(
+                dict.fromkeys(
+                    k
+                    for nm in _oh_eligible_pool
+                    if nm.strip()
+                    for k in (_ep_actor_key(nm), re.sub(r"\s+", "_", nm.strip().lower()), nm.strip().lower())
+                    if k
+                )
+            )
+
+            def _load_overhear_context() -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]] | None]:
                 with db.ReadUnitOfWork():
                     ep_mat = db.preload_epistemic_matrix(_oh_sid, actor_keys=_oh_actor_keys) or {}
                     ties = db.get_session_active_social_ties(_oh_sid) or []
-                    return ep_mat, ties
+                    contacts_out = _oh_contacts if _oh_contacts is not None else (db.get_contacts(_oh_sid) or [])
+                    return ep_mat, ties, contacts_out
 
             try:
-                _oh_ep_matrix, _oh_social_ties = await adb(_load_overhear_context)
+                _oh_ep_matrix, _oh_social_ties, _oh_contacts = await adb(_load_overhear_context)
             except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception as _oh_load_err:
                 log.debug("Overhear context load skipped: %s", _oh_load_err)
 
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile as _is_child_player_oh
+        from mechanics.system.calendar_context import has_child_npc_in_scene as _has_child_npc_oh
+
+        _oh_allow_adult = not (
+            bool(_has_child_romance_block)
+            or _is_child_player_oh(session, _lead_char_cf)
+            or _has_child_npc_oh(scene_npcs_for_prompt, contacts=_oh_contacts, scen_key=_scen_key_cf)
+        )
+        from mechanics.characters.traits import map_weather_to_group as _map_wx_oh
+
         _oh_sc_pa = getattr(pre_state, "seasonal_mechanics_ctx", None)
         _oh_weather_arch = str(_oh_sc_pa.get("weather_archetype") or "").strip().lower() if isinstance(_oh_sc_pa, Mapping) else ""
-        _oh_weather_label = _WEATHER_PROSE_LABELS.get(_oh_weather_arch, "")
+        _oh_weather_grp = _map_wx_oh(_oh_weather_arch) if _oh_weather_arch else ""
+        _oh_weather_label = _WEATHER_PROSE_LABELS.get(_oh_weather_grp or _oh_weather_arch, "")
         _oh_fest_titles = tuple(
             str(t).strip()
             for t in (
@@ -1825,7 +1848,7 @@ async def assemble_and_call_turn_llm(
             weather_label=_oh_weather_label,
             active_festival_titles=_oh_fest_titles,
             location_name=str(scene_loc or ""),
-            allow_adult_topics=not bool(_has_child_romance_block),
+            allow_adult_topics=_oh_allow_adult,
         )
         if _oh_beat is not None:
             _overhear_directive_pa = _oh_beat.compact_directive

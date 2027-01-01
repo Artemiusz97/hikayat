@@ -87,8 +87,11 @@ const PhoneDmsApp = ({
   const [giftNote, setGiftNote] = useState('');
   const [sendingGift, setSendingGift] = useState(false);
   const [giftBanner, setGiftBanner] = useState(null);
+  const giftReqIdRef = useRef(0);
 
   useEffect(() => {
+    giftReqIdRef.current += 1;
+    setSendingGift(false);
     setGiftTrayOpen(false);
     setSelectedGiftId('');
     setGiftNote('');
@@ -165,10 +168,12 @@ const PhoneDmsApp = ({
     if (giftButtonDisabled || !activeChatNpc) return;
     const targetId = selectedGiftId || String(giftableItems[0]?.id ?? '');
     if (!targetId) return;
+    const reqId = ++giftReqIdRef.current;
     setSendingGift(true);
     setGiftBanner(null);
     try {
       const res = await onSendGift(activeChatNpc, Number(targetId), giftNote.trim());
+      if (reqId !== giftReqIdRef.current) return;
       if (res?.success) {
         setGiftBanner({
           type: 'ok',
@@ -181,12 +186,15 @@ const PhoneDmsApp = ({
         setGiftTrayOpen(false);
       }
     } catch (err) {
+      if (reqId !== giftReqIdRef.current) return;
       setGiftBanner({
         type: 'error',
         text: stripMd(err?.message) || t('phone.dms.gift_failed', 'Could not send gift.'),
       });
     } finally {
-      setSendingGift(false);
+      if (reqId === giftReqIdRef.current) {
+        setSendingGift(false);
+      }
     }
   };
 

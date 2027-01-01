@@ -220,6 +220,32 @@ def _commit_overhear_beat(ctx: _SocialPostTurnContext) -> None:
     if not isinstance(ob, dict) or not ob.get("speakers"):
         return
     try:
+        combined_nar = get_combined_narrative(outcome).lower()
+        speakers_clean = [str(s or "").strip().lower() for s in (ob.get("speakers") or ()) if str(s or "").strip()]
+        speaker_hit = False
+        for sp in speakers_clean:
+            if sp in combined_nar:
+                speaker_hit = True
+                break
+            first_tok = (sp.split() or [""])[0]
+            if len(first_tok) >= 3 and first_tok in combined_nar:
+                speaker_hit = True
+                break
+        if not speaker_hit:
+            return
+        surfaced_fact_key = str(ob.get("surfaced_fact_key") or "").strip()
+        source_actor_key = str(ob.get("source_actor_key") or "").strip().lower()
+        topic_ok = True
+        if surfaced_fact_key:
+            _stop = {"the", "and", "for", "with", "that", "this", "from", "about", "into", "over", "their", "have", "been", "were", "was", "are"}
+            topic_words = [
+                w for w in re.findall(r"[^\W\d_]{4,}", str(ob.get("topic_summary") or "").lower(), flags=re.UNICODE)
+                if w not in _stop
+            ]
+            if topic_words:
+                topic_ok = any(w in combined_nar for w in topic_words)
+            if not topic_ok:
+                return
         target_turn = int(
             outcome.get("_target_turn")
             or (session.get("turn_count") if isinstance(session, dict) else 0)
@@ -228,9 +254,7 @@ def _commit_overhear_beat(ctx: _SocialPostTurnContext) -> None:
         db.update_session(session_id, extra={"last_overhear_turn": target_turn})
         if isinstance(session, dict):
             session["last_overhear_turn"] = target_turn
-        surfaced_fact_key = str(ob.get("surfaced_fact_key") or "").strip()
-        source_actor_key = str(ob.get("source_actor_key") or "").strip().lower()
-        if surfaced_fact_key:
+        if surfaced_fact_key and topic_ok:
             db.upsert_epistemic_knowledge(
                 session_id,
                 surfaced_fact_key,

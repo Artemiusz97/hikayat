@@ -895,6 +895,7 @@ def advance_time(
 
     # Check rendezvous appointment reminders, proactive storm relocations & stand-up expirations
     weather_rainchecks: List[Dict[str, Any]] = []
+    flaked_commitments: List[Dict[str, Any]] = []
     storm_relocations: List[Dict[str, Any]] = []
     try:
         from mechanics.system.commitments_engine import audit_and_expire_commitments
@@ -906,6 +907,7 @@ def advance_time(
             proactive_events_out=storm_relocations,
         )
         weather_rainchecks = [e for e in (_audited_adv or []) if isinstance(e, dict) and e.get("weather_raincheck")]
+        flaked_commitments = [e for e in (_audited_adv or []) if isinstance(e, dict) and not e.get("weather_raincheck")]
     except Exception as e:
         log.warning("Failed processing commitments audit/expiration for session %s: %s", session_id, e)
 
@@ -1089,6 +1091,7 @@ def advance_time(
         "travel_fatigue_applied": eff_travel_fatigue > 0,
         "travel_fatigue_delta": eff_travel_fatigue,
         "weather_rainchecks": weather_rainchecks,
+        "flaked_commitments": flaked_commitments,
         "storm_relocations": storm_relocations,
         "threat_clock_tick": threat_clock_tick,
         "boundary_tick": boundary_tick,
@@ -1150,6 +1153,7 @@ def apply_sleep_rest(
     )
 
     weather_rainchecks: List[Dict[str, Any]] = []
+    flaked_commitments: List[Dict[str, Any]] = []
     storm_relocations: List[Dict[str, Any]] = []
     if clock_advanced:
         try:
@@ -1162,6 +1166,7 @@ def apply_sleep_rest(
                 proactive_events_out=storm_relocations,
             )
             weather_rainchecks = [e for e in (_audited_sl or []) if isinstance(e, dict) and e.get("weather_raincheck")]
+            flaked_commitments = [e for e in (_audited_sl or []) if isinstance(e, dict) and not e.get("weather_raincheck")]
         except Exception as e:
             log.warning("Failed processing commitments audit/expiration on sleep for session %s: %s", session_id, e)
 
@@ -1539,6 +1544,7 @@ def apply_sleep_rest(
         "surface_label": surface_label,
         "morning_npcs": morning_npcs,
         "weather_rainchecks": weather_rainchecks,
+        "flaked_commitments": flaked_commitments,
         "storm_relocations": storm_relocations,
         "threat_clock_tick": sleep_clock_tick,
         "boundary_tick": sleep_boundary_tick,
@@ -1565,6 +1571,7 @@ def apply_nap_rest(
     new_day = curr_day + (new_total // 1440)
     new_min = new_total % 1440
     weather_rainchecks: List[Dict[str, Any]] = []
+    flaked_commitments: List[Dict[str, Any]] = []
     storm_relocations: List[Dict[str, Any]] = []
     if eff_clock_mins > 0:
         db.update_session_time(session_id=session_id, current_day=new_day, current_minute=new_min)
@@ -1580,6 +1587,7 @@ def apply_nap_rest(
                 proactive_events_out=storm_relocations,
             )
             weather_rainchecks = [e for e in (_audited_nap or []) if isinstance(e, dict) and e.get("weather_raincheck")]
+            flaked_commitments = [e for e in (_audited_nap or []) if isinstance(e, dict) and not e.get("weather_raincheck")]
         except Exception as e:
             log.warning("Failed processing commitments audit/expiration on nap for session %s: %s", session_id, e)
 
@@ -1703,6 +1711,7 @@ def apply_nap_rest(
         "cozy_recovery_bonus": eff_cozy_bonus,
         "surface_label": surface_label,
         "weather_rainchecks": weather_rainchecks,
+        "flaked_commitments": flaked_commitments,
         "storm_relocations": storm_relocations,
         "boundary_tick": nap_boundary_tick,
     }

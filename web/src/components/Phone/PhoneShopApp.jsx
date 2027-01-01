@@ -182,12 +182,19 @@ const PhoneShopApp = ({
     }
   };
 
+  const [quickActionError, setQuickActionError] = useState(null);
+
   const handleQuickEquip = async () => {
     if (!onEquipItem || !shopFeedback?.purchasedItemId || !shopFeedback?.quickEquipSlot || quickActionBusy) return;
     setQuickActionBusy(true);
+    setQuickActionError(null);
     try {
       await onEquipItem(shopFeedback.purchasedItemId, shopFeedback.quickEquipSlot);
       onClearFeedback?.();
+    } catch (err) {
+      setQuickActionError(
+        err?.message || t('phone.shop.quick_equip_failed', 'Could not equip item.')
+      );
     } finally {
       setQuickActionBusy(false);
     }
@@ -196,9 +203,20 @@ const PhoneShopApp = ({
   const handleQuickPin = async () => {
     if (!onToggleQuickBeltPin || !shopFeedback?.quickBeltPinKey || quickActionBusy) return;
     setQuickActionBusy(true);
+    setQuickActionError(null);
     try {
-      await onToggleQuickBeltPin(shopFeedback.quickBeltPinKey);
+      const res = await onToggleQuickBeltPin(shopFeedback.quickBeltPinKey, { pinOnly: true });
+      if (res?.limitReached) {
+        setQuickActionError(
+          t('quickbelt.pin_limit_reached', 'You can pin up to 4 Quick-Belt favorites.')
+        );
+        return;
+      }
       onClearFeedback?.();
+    } catch (err) {
+      setQuickActionError(
+        err?.message || t('phone.shop.quick_pin_failed', 'Could not pin item.')
+      );
     } finally {
       setQuickActionBusy(false);
     }
@@ -278,6 +296,23 @@ const PhoneShopApp = ({
                 'Courier deliveries suspended during active combat — catalog browsing only.'
               )}
           </span>
+        </div>
+      )}
+
+      {quickActionError && (
+        <div
+          role="alert"
+          className="mb-2 px-3 py-2 rounded-xl text-xs border bg-rose-950/60 border-rose-500/45 text-rose-100 flex items-center justify-between gap-2 shrink-0"
+        >
+          <span className="leading-snug flex-1 min-w-0">{quickActionError}</span>
+          <button
+            type="button"
+            onClick={() => setQuickActionError(null)}
+            aria-label={t('common.close', 'Close')}
+            className="p-0.5 text-gray-200 hover:text-gray-100 cursor-pointer"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       )}
 

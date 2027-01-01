@@ -747,9 +747,19 @@ def _apply_pre_turn_direct_escalate_state(
         if is_pl_esc:
             clear_actor_aroused_sources(a_ex)
         elif tgt in ("S1", "S2", "S3"):
-            tick_and_apply_partner_aroused_sources(a_ex, _esc_stage_source_map[tgt], allow_earn=True)
+            tick_and_apply_partner_aroused_sources(
+                a_ex,
+                _esc_stage_source_map[tgt],
+                allow_earn=True,
+                tick_existing=not bool(prior_excitement_res),
+            )
         elif tgt in ("S4", "S5") and newly_displaced_garments.get(n_key):
-            tick_and_apply_partner_aroused_sources(a_ex, ["undressing"], allow_earn=True)
+            tick_and_apply_partner_aroused_sources(
+                a_ex,
+                ["undressing"],
+                allow_earn=True,
+                tick_existing=not bool(prior_excitement_res),
+            )
         elif tgt in ("S0", "S6"):
             clear_actor_aroused_sources(a_ex)
             a_ex["put_off_turns"] = 0

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 import db
 from db import adb
+from mechanics.combat import is_in_combat
 from mechanics.items import (
     evaluate_gift_reaction,
     is_digital_item,
@@ -297,15 +298,23 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     spirit_relay_static_active = await adb(is_spirit_relay_static_active, session_id)
     spirit_relay_static_note = await adb(get_spirit_relay_static_note, session_id, ph_lang) if spirit_relay_static_active else ""
 
-    def _read_phone_notif_state() -> tuple[dict[str, int], int, dict[str, str]]:
+    def _read_phone_notif_state() -> tuple[dict[str, int], int, dict[str, str], int, int]:
         with db.ReadUnitOfWork():
             return (
                 db.get_unread_dm_counts(session_id),
                 db.get_unread_gossip_count(session_id),
                 db.get_phone_notification_acks(session_id),
+                db.get_latest_unread_gossip_cursor(session_id),
+                db.get_latest_unread_dm_cursor(session_id),
             )
 
-    unread_dm_counts, unread_gossip_count, notification_acks = await adb(_read_phone_notif_state)
+    (
+        unread_dm_counts,
+        unread_gossip_count,
+        notification_acks,
+        latest_unread_gossip_cursor,
+        latest_unread_dm_cursor,
+    ) = await adb(_read_phone_notif_state)
 
     recent_dms_raw = await adb(db.get_recent_incoming_phone_messages, session_id, 10)
     seen_synth_ids = {
@@ -418,6 +427,8 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
         "recent_incoming_dms": recent_incoming_dms,
         "unread_dm_counts": unread_dm_counts,
         "unread_gossip_count": unread_gossip_count,
+        "latest_unread_gossip_cursor": latest_unread_gossip_cursor,
+        "latest_unread_dm_cursor": latest_unread_dm_cursor,
         "notification_acks": notification_acks,
         "media_gallery": digital_media,
         "contacts": unlocked_contacts,
@@ -1052,7 +1063,7 @@ async def ack_phone_notifications(
     session, eff_uid = await verify_session_participant(request, session_id, req.user_id)
     turn_num = int((session or {}).get("turn_count") or 0)
 
-    def _apply_acks() -> tuple[dict[str, int], int, dict[str, str]]:
+    def _apply_acks() -> tuple[dict[str, int], int, dict[str, str], int, int]:
         with db.UnitOfWork():
             if req.contact_npc_id:
                 db.mark_phone_messages_read(session_id, req.contact_npc_id)
@@ -1072,13 +1083,23 @@ async def ack_phone_notifications(
                 db.get_unread_dm_counts(session_id),
                 db.get_unread_gossip_count(session_id),
                 db.get_phone_notification_acks(session_id),
+                db.get_latest_unread_gossip_cursor(session_id),
+                db.get_latest_unread_dm_cursor(session_id),
             )
 
-    unread_dm_counts, unread_gossip_count, notification_acks = await adb(_apply_acks)
+    (
+        unread_dm_counts,
+        unread_gossip_count,
+        notification_acks,
+        latest_unread_gossip_cursor,
+        latest_unread_dm_cursor,
+    ) = await adb(_apply_acks)
     return {
         "success": True,
         "unread_dm_counts": unread_dm_counts,
         "unread_gossip_count": unread_gossip_count,
+        "latest_unread_gossip_cursor": latest_unread_gossip_cursor,
+        "latest_unread_dm_cursor": latest_unread_dm_cursor,
         "notification_acks": notification_acks,
     }
 
@@ -1112,7 +1133,7 @@ async def send_phone_gift(
         if not session_row:
             raise HTTPException(status_code=404, detail="Session not found")
         session = dict(session_row)
-        if session.get("is_in_combat") or session.get("in_combat"):
+        if is_in_combat(session):
             raise HTTPException(status_code=400, detail="Courier gifts cannot be sent during active combat.")
         await ensure_realm_comms_available(session_id, session=session, allow_spirit_relay=False)
 
@@ -1161,7 +1182,7 @@ async def send_phone_gift(
         if not can_player_dm_contact(contact, party_names=party_names, scenario=scen_key, preloaded_session=session):
             raise HTTPException(status_code=403, detail="You don't have their contact info yet.")
 
-        inv = await adb(db.get_inventory, media_owner_uid)
+        inv = await adb(db.get_inventory, media_owner_uid, char=player_char, session_id=session_id)
         target_item = next(
             (dict(it) for it in (inv or []) if isinstance(it, dict) and int(it.get("id") or 0) == int(req.item_id)),
             None,
@@ -1191,6 +1212,8 @@ async def send_phone_gift(
                     target_item,
                     c_name,
                     session=session,
+                    char=player_char,
+                    require_exact_item_id=True,
                 )
                 if not ok:
                     return False, str(raw_msg or "Gift delivery failed."), 0, None, {}, {}

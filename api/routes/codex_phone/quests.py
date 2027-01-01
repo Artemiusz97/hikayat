@@ -780,6 +780,9 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     eff_uid = req.user_id if req.user_id is not None else verified_uid
     action = (req.action or "accept").strip().lower()
     scen_key = str(session.get("scenario") or "fantasy")
+    quest = await adb(db.get_quest_by_id, session_id, req.quest_id)
+    if not quest:
+        raise HTTPException(status_code=404, detail="Bounty contract not found")
     if action == "accept":
         await _ensure_bounty_board_unlocked(session, eff_uid)
         has_physical_board = bool(
@@ -791,14 +794,47 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
                 node_id=str(session.get("current_node_id") or "").strip(),
             )
         )
+        _hq_board_ok = False
+        if not has_physical_board:
+            from content import scenario_data as _sd_bty_acc
+            if _sd_bty_acc.is_anomalous_incursions_scenario(scen_key):
+                from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
+
+                _bty_src = parse_anomalous_quest_board_source(quest)
+                _bty_arch = str(
+                    (_bty_src or {}).get("board_faction_archetype")
+                    or (_bty_src or {}).get("faction_archetype_key")
+                    or ""
+                ).strip().lower()
+                if _bty_arch:
+                    _factions_bty = await adb(db.get_factions, session_id)
+                    _target_f_bty = next(
+                        (
+                            f for f in (_factions_bty or [])
+                            if isinstance(f, dict)
+                            and (
+                                str(f.get("faction_archetype_key") or "").strip().lower() == _bty_arch
+                                or str(f.get("archetype") or "").strip().lower() == _bty_arch
+                                or str(f.get("faction_id") or "").strip().lower() == _bty_arch
+                            )
+                        ),
+                        None,
+                    )
+                    if _target_f_bty:
+                        _hq_ok_bty, _hq_err_bty, _hq_code_bty = await adb(
+                            validate_faction_hq_action_access,
+                            session_id,
+                            eff_uid,
+                            _target_f_bty,
+                            "bounty",
+                            session,
+                        )
+                        _hq_board_ok = bool(_hq_ok_bty)
         await _ensure_bounty_access_allowed(
             session_id,
             session,
-            has_physical_board=has_physical_board,
+            has_physical_board=(has_physical_board or _hq_board_ok),
         )
-    quest = await adb(db.get_quest_by_id, session_id, req.quest_id)
-    if not quest:
-        raise HTTPException(status_code=404, detail="Bounty contract not found")
 
     from content import scenario_data
 

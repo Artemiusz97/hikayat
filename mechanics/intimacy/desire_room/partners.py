@@ -418,14 +418,43 @@ def _sanitize_strict_discretion_attrs(attrs: dict[str, Any]) -> None:
         t_offs.insert(0, "Lack of discretion & careless exposure")
     attrs["turn_offs"] = ", ".join(t_offs)
     from mechanics.intimacy.preferences import normalize_intimate_preferences as _norm_dr_p
-    attrs["intimate_preferences"] = _norm_dr_p({
+    _existing_ip = attrs.get("intimate_preferences") if isinstance(attrs.get("intimate_preferences"), dict) else {}
+    _custom_likes = [
+        it for it in (_existing_ip.get("custom_likes") or attrs.get("custom_turn_ons") or ())
+        if isinstance(it, str) and it.strip() and not any(tok in it.lower() for tok in bad_public_toks)
+    ]
+    _custom_tos = [
+        it for it in (_existing_ip.get("custom_turn_offs") or attrs.get("custom_turn_offs") or ())
+        if isinstance(it, str) and it.strip()
+    ]
+    _norm_src = {
         "fetishes": attrs.get("fetishes"),
         "desires_and_kinks": attrs.get("desires_and_kinks"),
         "turn_ons": attrs.get("turn_ons"),
         "turn_offs": attrs.get("turn_offs"),
         "act_likes": attrs.get("act_likes"),
         "act_dislikes": attrs.get("act_dislikes"),
-    })
+    }
+    if _existing_ip:
+        _kept_likes = [
+            pid for pid in (_existing_ip.get("likes") or ())
+            if pid not in ("public_thrill", "kink_mutual_voyeurism")
+        ]
+        _kept_dislikes = list(_existing_ip.get("dislikes") or ())
+        if "lack_of_discretion" not in _kept_dislikes:
+            _kept_dislikes.insert(0, "lack_of_discretion")
+        _kept_sk = str(_existing_ip.get("signature_kink") or "")
+        if _kept_sk in ("public_thrill", "kink_mutual_voyeurism"):
+            _kept_sk = ""
+        _norm_src["intimate_preferences"] = {
+            **_existing_ip,
+            "likes": _kept_likes,
+            "dislikes": _kept_dislikes,
+            "signature_kink": _kept_sk,
+            "custom_likes": _custom_likes,
+            "custom_turn_offs": _custom_tos,
+        }
+    attrs["intimate_preferences"] = _norm_dr_p(_norm_src)
 
 
 def _set_public_thrill_attrs(attrs: dict[str, Any]) -> None:
@@ -626,6 +655,7 @@ def _generate_partner_profile(
                 demeanor=demeanor,
                 dynamic=dynamic,
                 include_height=True,
+                include_physique=True,
                 ensure_at_least_one=True,
                 zero_dislikes=True,
             )["body_likes"],
@@ -685,23 +715,13 @@ def _generate_partner_profile(
             demeanor=normalize_demeanor_id(demeanor),
             stature=stature,
             openness=openness,
+            is_virgin_override=True,
         )
         # Strict true virgin invariant across all 4 experience tracks
         attrs["intercourse"] = "virgin"
         attrs["oral"] = "inexperienced"
         attrs["manual"] = "inexperienced"
         attrs["anal"] = "inexperienced"
-        act_prefs_virgin = generate_dynamic_act_preferences(
-            hash_val,
-            dynamic=dynamic,
-            demeanor=demeanor,
-            openness=openness,
-            gender=gender,
-            is_virgin=True,
-            turn_offs=attrs["turn_offs"],
-        )
-        attrs["act_likes"] = act_prefs_virgin["likes"]
-        attrs["act_dislikes"] = act_prefs_virgin["dislikes"]
 
         if is_female:
             out = "silver-embroidered astral cloak"

@@ -339,7 +339,7 @@ def evaluate_preference_excitement_modifiers(
     matched_act_ids = list(eval_res["matched_act_like_ids"])
     matched_kink_ids = list(eval_res["matched_kink_ids"])
     matched_dislike_ids = list(matched_dislike_ids_pre)
-    curious_ids = list(eval_res["matched_curious_ids"])
+    curious_ids = list(eval_res["matched_curious_ids"]) if tier_norm not in ("fail", "crit_fail") else []
 
     matched_desires = ids_to_names(matched_touch_ids) + list(eval_res["custom_like_hits"])
     matched_kinks = ids_to_names(matched_kink_ids)

@@ -1215,6 +1215,7 @@ def _normalize_and_inject_open_hub_choices(
                                 "mp_cost": 0,
                                 "intent": "social_observe",
                                 "sub_intent": "eavesdrop",
+                                "overhear_speakers": [_oh_pool[0], _oh_pool[1]],
                                 "_overhear_choice": True,
                                 "_server_stamped": True,
                             }
@@ -2537,6 +2538,7 @@ def clean_choices_impl(
             session_id=session_id,
             session=session,
             is_combat_deck_batch=_is_combat_deck_batch,
+            exited_partners=exited_partners,
         )
     )
 
@@ -2551,6 +2553,7 @@ def _inject_patron_and_tithe_choices(
     session_id: int | None,
     session: dict | None,
     is_combat_deck_batch: bool,
+    exited_partners: set | list | tuple | None = None,
 ) -> list:
     """Replace social choices with Patron Occult Inquiry deck or append location-gated tithe choices."""
     if is_combat_deck_batch or not isinstance(session, dict) or not isinstance(char, dict):
@@ -2586,12 +2589,18 @@ def _inject_patron_and_tithe_choices(
 
         scene_npcs = [n for n in (current_npcs or session.get("current_npcs") or ()) if isinstance(n, dict)]
         patron_npcs = [n for n in scene_npcs if is_patron_entity_actor(n)]
-        partner_lows = {str(p or "").strip().lower() for p in (partners_list or ()) if p}
+        exited_lows = {str(p or "").strip().lower() for p in (exited_partners or ()) if p}
+        partner_lows = {str(p or "").strip().lower() for p in (partners_list or ()) if p} - exited_lows
         active_patron = next(
             (pn for pn in patron_npcs if str(pn.get("name") or "").strip().lower() in partner_lows),
             None,
         )
-        if active_patron is None and len(patron_npcs) == 1 and len(scene_npcs) == 1:
+        if (
+            active_patron is None
+            and len(patron_npcs) == 1
+            and len(scene_npcs) == 1
+            and str(patron_npcs[0].get("name") or "").strip().lower() not in exited_lows
+        ):
             active_patron = patron_npcs[0]
         if active_patron is None:
             astral_info = session.get("_active_astral_patron")

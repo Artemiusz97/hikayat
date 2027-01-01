@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { isTopEscapeLayer, registerEscapeLayer } from './MotionPrimitives';
 
 const POPOVER_MARGIN = 8;
 const POPOVER_WIDTH = 264;
@@ -73,9 +74,11 @@ const AnomalousTagBadge = ({
 
   useEffect(() => {
     if (!open || !showTooltip) return undefined;
+    const token = Symbol('anomalous-tag-badge');
+    const unregister = registerEscapeLayer(token);
     const onReflow = () => placeTooltip();
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && isTopEscapeLayer(token)) {
         e.preventDefault();
         e.stopPropagation();
         setOpen(false);
@@ -85,6 +88,7 @@ const AnomalousTagBadge = ({
     window.addEventListener('scroll', onReflow, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      unregister();
       window.removeEventListener('resize', onReflow);
       window.removeEventListener('scroll', onReflow, true);
       window.removeEventListener('keydown', onKeyDown, true);

@@ -2128,12 +2128,16 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
     except Exception:
         pass
     char_dict.setdefault("clothing_status", "Fully Clothed 👕")
-    capacity = await adb(db.get_character_inventory_capacity, canonical_id, char_dict, active_sid)
-    items = await adb(db.get_inventory, canonical_id, char_dict, session_id=active_sid)
+    def _load_inv_and_eq():
+        with db.ReadUnitOfWork():
+            _cap = db.get_character_inventory_capacity(canonical_id, char_dict, active_sid)
+            _items = db.get_inventory(canonical_id, char_dict, session_id=active_sid)
+            _eq = db.get_equipment(canonical_id, char=char_dict, session_id=active_sid)
+            return _cap, _items, _eq
+
+    capacity, items, equipment = await adb(_load_inv_and_eq)
     used_slots = db.compute_inventory_used_slots(items)
     char_dict["is_over_capacity"] = bool(used_slots > capacity)
-
-    equipment = await adb(db.get_equipment, canonical_id, char=char_dict, session_id=active_sid)
     equipped_list = [item for item in equipment.values() if item] if equipment else None
     from content.scenario_data import is_non_combat_scenario
     from mechanics.combat.attributes import compute_effective_special_modifiers

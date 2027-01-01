@@ -531,6 +531,11 @@ def resolve_pre_turn_intimacy_and_clothing(
             exc_sd["active"] = sd_stage in ("S3", "S4", "S5")
             exc_sd["stage"] = sd_stage
             exc_sd["stage_key"] = sd_flow["stage_key"]
+            _sd_p_stages = sd_flow.get("partner_stages") if isinstance(sd_flow.get("partner_stages"), dict) else {}
+            _sd_exc_actors = exc_sd.get("actors") if isinstance(exc_sd.get("actors"), dict) else {}
+            for _ak_sd, _av_sd in _sd_exc_actors.items():
+                if isinstance(_av_sd, dict) and str(_ak_sd).strip().lower() in _sd_p_stages:
+                    _av_sd["stage"] = _sd_p_stages[str(_ak_sd).strip().lower()]
         return {
             "action_classified": {"act_type": "none", "player_stimulated": False, "partner_stimulated": False, "target_partner": target_npc or partner_name},
             "excitement_res": None,
@@ -661,8 +666,14 @@ def resolve_pre_turn_intimacy_and_clothing(
             )
         )
     )
+    _prev_solo_active = bool((physical_state.get("excitement") or {}).get("solo_mode"))
+    _is_solo_disengage_req = bool(
+        sub_intent in ("aftercare", "redress", "slow_down")
+        or selected_act_dict.get("ends_dialogue")
+        or r_intent.get("ends_dialogue")
+    )
     solo_mode = bool(
-        act_type == "self_pleasure_player"
+        (act_type == "self_pleasure_player" or (_prev_solo_active and not _is_solo_disengage_req))
         and not sess_dps
         and not _has_other_room_npc
         and _is_private_room_pt
@@ -854,11 +865,26 @@ def resolve_pre_turn_intimacy_and_clothing(
                                     _actor_pre_st = _cand_pre
                                 break
                     _p_st_map[_pn_init_l] = _actor_pre_st or _fallback_pre_st
-            _tgt_list_st = (
-                [t.strip().lower() for t in target_npc.split(",") if t.strip()]
-                if target_npc
-                else [nm.lower() for nm in _all_partner_names_pre]
-            )
+            _all_p_low_pre = [nm.lower() for nm in _all_partner_names_pre]
+            _all_p_low_set_pre = set(_all_p_low_pre)
+            if target_npc:
+                _tgt_list_st = []
+                for _raw_t_pre in target_npc.split(","):
+                    _t_pre_l = _raw_t_pre.strip().lower()
+                    if not _t_pre_l:
+                        continue
+                    if _t_pre_l in _all_p_low_set_pre:
+                        _tgt_list_st.append(_t_pre_l)
+                    elif len(_t_pre_l) >= 3:
+                        _fm_pre = [_pn for _pn in _all_p_low_set_pre if (_pn.split() or [""])[0] == _t_pre_l]
+                        if len(_fm_pre) == 1:
+                            _tgt_list_st.append(_fm_pre[0])
+                        else:
+                            _tgt_list_st.append(_t_pre_l)
+                    else:
+                        _tgt_list_st.append(_t_pre_l)
+            else:
+                _tgt_list_st = list(_all_p_low_pre)
             _any_p_stage_changed = False
             for _pn_k in _tgt_list_st:
                 _cur_pk = normalize_stage_code(_p_st_map.get(_pn_k) or _fallback_pre_st, default="S0")
@@ -1047,6 +1073,7 @@ def resolve_pre_turn_intimacy_and_clothing(
             )
         )
 
+    _partial_aftercare_targets: List[str] = []
     if sub_intent == "redress":
         from mechanics.characters.physical_state import redress_actor_to_canonical
         physical_state["intimate_contact"] = "none"
@@ -1087,22 +1114,51 @@ def resolve_pre_turn_intimacy_and_clothing(
             directives.append(_redress_dir)
         physical_state["dropped_clothing"] = []
     elif is_explicit_disengage:
+        _all_pc_names_s6 = [
+            str(c.get("name") or "").strip()
+            for c in partner_contacts
+            if isinstance(c, dict) and str(c.get("name") or "").strip()
+        ]
+        _all_pc_low_s6 = [n.lower() for n in _all_pc_names_s6]
+        _all_pc_low_set_s6 = set(_all_pc_low_s6)
+        _targeted_canon_s6: set[str] = set()
+        if sub_intent == "aftercare" and target_npc and len(_all_pc_low_set_s6) >= 2:
+            _raw_toks_s6 = [t.strip().lower() for t in target_npc.split(",") if t.strip()]
+            if not any(t in ("all", "both", "everyone") for t in _raw_toks_s6):
+                for _tok_s6 in _raw_toks_s6:
+                    if _tok_s6 in _all_pc_low_set_s6:
+                        _targeted_canon_s6.add(_tok_s6)
+                    elif len(_tok_s6) >= 3:
+                        _first_matches_s6 = [
+                            _pn for _pn in _all_pc_low_set_s6
+                            if (_pn.split() or [""])[0] == _tok_s6
+                        ]
+                        if len(_first_matches_s6) == 1:
+                            _targeted_canon_s6.add(_first_matches_s6[0])
         _is_partial_aftercare_s6 = bool(
-            sub_intent == "aftercare"
-            and target_npc
-            and len(partner_contacts) >= 2
-            and not any(t.strip().lower() in ("all", "both", "everyone") for t in target_npc.split(","))
-            and len([t for t in target_npc.split(",") if t.strip()]) < len(partner_contacts)
+            has_flow
+            and sub_intent == "aftercare"
+            and 0 < len(_targeted_canon_s6) < len(_all_pc_low_set_s6)
         )
         if _is_partial_aftercare_s6 and has_flow:
             _p_st_s6 = physical_state["intimacy_flow"].setdefault("partner_stages", {})
-            for _t_s6 in target_npc.split(","):
-                if _t_s6.strip():
-                    _p_st_s6[_t_s6.strip().lower()] = "S6"
+            _exc_actors_s6 = ((physical_state.get("excitement") or {}).get("actors") or {})
+            for _pc_nm_seed in _all_pc_names_s6:
+                _pc_low_seed = _pc_nm_seed.lower()
+                if not _p_st_s6.get(_pc_low_seed):
+                    _seed_st_s6 = ""
+                    for _ak_s6, _av_s6 in _exc_actors_s6.items():
+                        if isinstance(_av_s6, dict) and str(_ak_s6).strip().lower() == _pc_low_seed:
+                            _seed_st_s6 = str(_av_s6.get("stage") or "").strip().upper()
+                            break
+                    _p_st_s6[_pc_low_seed] = normalize_stage_code(_seed_st_s6 or flow_stage, default="S0")
+            for _t_canon_s6 in sorted(_targeted_canon_s6):
+                _p_st_s6[_t_canon_s6] = "S6"
+            _partial_aftercare_targets = sorted(_targeted_canon_s6)
             flow_stage = _sync_aggregate_partner_stages(
                 physical_state["intimacy_flow"],
-                ((physical_state.get("excitement") or {}).get("actors") or {}),
-                [str(c.get("name") or "") for c in partner_contacts if c.get("name")],
+                _exc_actors_s6,
+                _all_pc_names_s6,
             )
             _prev_flow_st_pt = flow_stage
         else:
@@ -1483,10 +1539,13 @@ def resolve_pre_turn_intimacy_and_clothing(
                 )
             )
 
-    return {
+    _ret_pt: Dict[str, Any] = {
         "action_classified": act_class,
         "excitement_res": excitement_res,
         "physical_state": physical_state,
         "directives": directives,
         "newly_displaced_garments": newly_displaced_by_actor,
     }
+    if _partial_aftercare_targets:
+        _ret_pt["partial_aftercare_targets"] = list(_partial_aftercare_targets)
+    return _ret_pt

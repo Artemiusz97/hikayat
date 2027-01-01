@@ -120,7 +120,7 @@ def resolve_within_dir(
     try:
         root = Path(base_dir).resolve()
         candidate = root.joinpath(*safe_segments).resolve()
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise PathSecurityError(f"Failed to resolve path safely: {exc}") from exc
 
     if not candidate.is_relative_to(root):
@@ -155,7 +155,7 @@ def is_within_dir(base_dir: str | Path, candidate: str | Path) -> bool:
         root = Path(base_dir).resolve()
         target = Path(candidate).resolve()
         return target.is_relative_to(root)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return False
 
 

@@ -1245,17 +1245,21 @@ def _stage_patron_dwelling_and_astral_presence(sctx: _PreTurnStageContext) -> No
         if not is_entity_contracts_scenario(sctx.scen_key):
             return
 
-        # Idempotent write-path backfill for existing campaigns (never runs in ReadUnitOfWork).
-        if sctx.persist_db and not sctx.session.get("_patron_dwellings_synced_v1"):
-            try:
-                db.ensure_session_patron_dwellings_seeded(sctx.sess_id, sctx.scen_key)
-                db.refresh_stale_folklore_contract_schedules(sctx.sess_id)
-                sctx.session["_patron_dwellings_synced_v1"] = True
-                db.update_session(sctx.sess_id, extra={"_patron_dwellings_synced_v1": True})
-            except (NameError, UnboundLocalError, ImportError):
-                raise
-            except Exception as exc:
-                log.debug("Patron dwelling backfill skipped for session %s: %s", sctx.sess_id, exc)
+        # Idempotent backfill for existing campaigns: run inline only when persist_db=True,
+        # otherwise stage for apply_outcome's atomic UnitOfWork so live preparation stays read-only.
+        if not sctx.session.get("_patron_dwellings_synced_v1"):
+            if sctx.persist_db:
+                try:
+                    db.ensure_session_patron_dwellings_seeded(sctx.sess_id, sctx.scen_key)
+                    db.refresh_stale_folklore_contract_schedules(sctx.sess_id)
+                    sctx.session["_patron_dwellings_synced_v1"] = True
+                    db.update_session(sctx.sess_id, extra={"_patron_dwellings_synced_v1": True})
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as exc:
+                    log.debug("Patron dwelling backfill skipped for session %s: %s", sctx.sess_id, exc)
+            else:
+                sctx.pending_roster_ops["patron_dwelling_backfill"] = {"scen_key": sctx.scen_key}
 
         active_nid = str((sctx.effective_node_id or "") or sctx.session.get("current_node_id") or "").strip()
         cur_day = max(1, int(sctx.session.get("current_day") or 1))
@@ -1286,6 +1290,26 @@ def _stage_patron_dwelling_and_astral_presence(sctx: _PreTurnStageContext) -> No
                 sctx.session.pop("_active_astral_patron", None)
                 if sctx.persist_db:
                     db.update_session(sctx.sess_id, extra={"_active_astral_patron": None})
+                else:
+                    sctx.relocation_extra_updates["_active_astral_patron"] = None
+                _expired_names_low: set[str] = set()
+                _kept_stage_npcs: list[dict] = []
+                for _sn_ast in sctx.stage_npcs:
+                    if isinstance(_sn_ast, dict) and _sn_ast.get("is_astral_communion"):
+                        _sn_pid = str(_sn_ast.get("patron_id") or "").strip()
+                        if not _sn_pid or _sn_pid == ast_pid:
+                            _exp_nm = _get_npc_name(_sn_ast).strip()
+                            if _exp_nm:
+                                _expired_names_low.add(_exp_nm.lower())
+                                sctx.seen_stage_names.discard(_exp_nm.lower())
+                            continue
+                    _kept_stage_npcs.append(_sn_ast)
+                sctx.stage_npcs = _kept_stage_npcs
+                if _expired_names_low:
+                    sctx.new_partners = [
+                        _np for _np in sctx.new_partners
+                        if str(_np or "").strip().lower() not in _expired_names_low
+                    ]
             else:
                 ast_pat = get_patron_by_id(
                     ast_pid,
@@ -1375,7 +1399,7 @@ def _stage_patron_dwelling_and_astral_presence(sctx: _PreTurnStageContext) -> No
                                     scenario_or_key=sctx.scen_key,
                                 )
                                 sctx.add_stage_npc(dwell_actor)
-                                if dwell_actor["name"] not in sctx.new_partners:
+                                if sctx.is_movement and not sctx.has_exited_convo and dwell_actor["name"] not in sctx.new_partners:
                                     sctx.new_partners.append(dwell_actor["name"])
                                 staged_patron_npcs.append(dwell_actor)
 

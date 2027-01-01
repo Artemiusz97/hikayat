@@ -351,6 +351,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "奥术石板",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "校园公告",
+    "hunter_commissions": "猎人委托",
+    "field_commissions": "外勤委托",
+    "client_gigs": "客户短工",
+    "contract_missions": "契约任务",
+    "errands_gigs": "跑腿与短工",
+    "local_tasks": "当地差事",
+    "guild_postings": "公会告示",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "悠闲舒适",
     "intensity_balanced": "平衡模式",

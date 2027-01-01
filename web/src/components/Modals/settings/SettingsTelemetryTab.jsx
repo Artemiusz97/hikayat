@@ -212,6 +212,8 @@ const SettingsTelemetryTab = ({
     if (!user?.user_id || debugBusyRef.current) return;
     debugBusyRef.current = true;
     setDebugBusy(true);
+    if (diagAbortRef.current) diagAbortRef.current.abort();
+    diagReqIdRef.current += 1;
     try {
       const res = await apiCall(`/api/debug/${user.user_id}`, {
         method: 'POST',
@@ -664,6 +666,17 @@ const SettingsTelemetryTab = ({
                         {probe.model && (
                           <span className="font-mono text-[11px] text-gray-300">{probe.model}</span>
                         )}
+                        {probe.configured_model &&
+                          probe.served_model &&
+                          probe.configured_model !== probe.served_model && (
+                            <span className="text-[11px] px-1.5 py-0.5 rounded border bg-amber-500/10 text-amber-200 border-amber-500/35">
+                              {t(
+                                'settings.telemetry_probe_fallback_note',
+                                'Fallback for {{model}}',
+                                { model: probe.configured_model }
+                              )}
+                            </span>
+                          )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {probe.latency_ms > 0 && (
@@ -698,7 +711,8 @@ const SettingsTelemetryTab = ({
                                 : 'bg-red-500/10 text-red-300 border-red-500/30'
                             }`}
                           >
-                            {chk.passed ? '✓' : '✗'} {chk.label}
+                            {chk.passed ? '✓' : '✗'}{' '}
+                            {t(`settings.telemetry_probe_check_${chk.id}`, chk.label)}
                           </span>
                         ))}
                       </div>

@@ -183,7 +183,9 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 is_ce_pending = (
                     n_low_sc in party_names
                     or any(
-                        is_contact_exchange_action(str(a.get("label") or a.get("custom_action_text") or ""))
+                        is_check_success(a)
+                        and str(a.get("target_npc") or a.get("target_name") or "").strip().lower() == n_low_sc
+                        and is_contact_exchange_action(str(a.get("label") or a.get("custom_action_text") or ""))
                         for a in (actions or ())
                         if isinstance(a, dict)
                     )

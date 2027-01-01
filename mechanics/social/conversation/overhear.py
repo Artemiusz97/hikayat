@@ -118,6 +118,12 @@ def _extract_npc_name(entry: Any) -> str:
     return str(raw).strip()
 
 
+def _matches_overhear_phrase(text_low: str, phrase: str) -> bool:
+    if any("\u4e00" <= ch <= "\u9fff" for ch in phrase):
+        return phrase in text_low
+    return bool(re.search(rf"(?<![^\W_]){re.escape(phrase)}(?![^\W_])", text_low, flags=re.UNICODE))
+
+
 def is_explicit_overhear_action(actions: Sequence[Any] | None) -> bool:
     """Return True when the player explicitly chooses to listen in / eavesdrop."""
     if not actions:
@@ -135,7 +141,7 @@ def is_explicit_overhear_action(actions: Sequence[Any] | None) -> bool:
             ).lower()
         else:
             raw_text = str(act or "").lower()
-        if raw_text and any(phrase in raw_text for phrase in _OVERHEAR_PHRASES):
+        if raw_text and any(_matches_overhear_phrase(raw_text, phrase) for phrase in _OVERHEAR_PHRASES):
             return True
     return False
 
@@ -171,8 +177,20 @@ def eligible_overhear_npcs(
 
 
 def _extract_tie_pair(tie: Mapping[str, Any]) -> tuple[str, str, str]:
-    a = str(tie.get("actor_a_key") or tie.get("npc_a") or tie.get("source_actor_key") or "").strip().lower()
-    b = str(tie.get("actor_b_key") or tie.get("npc_b") or tie.get("target_actor_key") or "").strip().lower()
+    a = str(
+        tie.get("person_a_key")
+        or tie.get("actor_a_key")
+        or tie.get("npc_a")
+        or tie.get("source_actor_key")
+        or ""
+    ).strip().lower()
+    b = str(
+        tie.get("person_b_key")
+        or tie.get("actor_b_key")
+        or tie.get("npc_b")
+        or tie.get("target_actor_key")
+        or ""
+    ).strip().lower()
     rel = str(tie.get("tie_type") or tie.get("relation_type") or tie.get("relationship") or "").strip().lower()
     return a, b, rel
 
@@ -311,6 +329,22 @@ def _has_blocked_organic_intent(actions: Sequence[Any] | None) -> bool:
     return False
 
 
+def _extract_requested_overhear_pair(actions: Sequence[Any] | None, pool: Sequence[str]) -> tuple[str, str] | None:
+    if not actions or len(pool) < 2:
+        return None
+    pool_by_low = {n.lower(): n for n in pool}
+    for act in actions:
+        if not isinstance(act, Mapping):
+            continue
+        raw_pair = act.get("overhear_speakers")
+        if isinstance(raw_pair, Sequence) and not isinstance(raw_pair, (str, bytes)) and len(raw_pair) >= 2:
+            na = pool_by_low.get(str(raw_pair[0] or "").strip().lower())
+            nb = pool_by_low.get(str(raw_pair[1] or "").strip().lower())
+            if na and nb and na.lower() != nb.lower():
+                return (na, nb)
+    return None
+
+
 def select_ambient_overhear_beat(
     *,
     present_npcs: Sequence[Any] | None,
@@ -352,10 +386,13 @@ def select_ambient_overhear_beat(
         if _has_blocked_organic_intent(actions):
             return None
 
+    requested_pair = _extract_requested_overhear_pair(actions, pool) if explicit else None
+    eff_pool = list(requested_pair) if requested_pair else pool
+
     surfaced_fact_key = ""
     source_actor_key = ""
     ep_pick = _pick_epistemic_candidate(
-        pool,
+        eff_pool,
         epistemic_matrix,
         social_ties,
         t_num,
@@ -365,14 +402,17 @@ def select_ambient_overhear_beat(
         raw_a, raw_b, topic_summary, surfaced_fact_key, source_actor_key = ep_pick
         topic_kind = "epistemic_rumor"
     else:
-        tie_pick = _pick_tie_candidate(pool, social_ties, t_num)
+        tie_pick = _pick_tie_candidate(eff_pool, social_ties, t_num)
         if tie_pick is not None:
             raw_a, raw_b, topic_summary = tie_pick
             topic_kind = "social_tie"
         else:
-            idx_a = max(0, t_num) % len(pool)
-            idx_b = (idx_a + 1) % len(pool)
-            raw_a, raw_b = pool[idx_a], pool[idx_b]
+            if requested_pair:
+                raw_a, raw_b = requested_pair
+            else:
+                idx_a = max(0, t_num) % len(eff_pool)
+                idx_b = (idx_a + 1) % len(eff_pool)
+                raw_a, raw_b = eff_pool[idx_a], eff_pool[idx_b]
             topic_kind = "world_atmosphere"
             fest_clean = _sanitize_prose_fragment(active_festival_titles[0]) if active_festival_titles else ""
             weather_clean = _sanitize_prose_fragment(weather_label)

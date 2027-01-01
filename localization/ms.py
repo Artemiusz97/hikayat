@@ -359,6 +359,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Batu Arkana",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Buletin Pelajar",
+    "hunter_commissions": "Komisen Pemburu",
+    "field_commissions": "Komisen Lapangan",
+    "client_gigs": "Kerja Pelanggan",
+    "contract_missions": "Misi Kontrak",
+    "errands_gigs": "Urusan & Kerja",
+    "local_tasks": "Tugasan Tempatan",
+    "guild_postings": "Siaran Persatuan",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Santai",
     "intensity_balanced": "Seimbang",

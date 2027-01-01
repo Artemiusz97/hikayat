@@ -2251,11 +2251,11 @@ def build_situation_ui_projection(
     alts_by_id = {str(a.get("alt_id") or ""): a for a in alts_list if a.get("alt_id")}
 
     hidden_statuses = {"hidden", "locked", "undiscovered", "superseded"}
-    seen_lead_keys: set[tuple[str, str]] = set()
     objectives_out: list[dict[str, Any]] = []
     for idx_obj, obj in enumerate(sg.get("objectives") or []):
         if not isinstance(obj, Mapping):
             continue
+        seen_lead_keys: set[tuple[str, str]] = set()
         obj_status = str(obj.get("status") or "active").strip().lower()
         if not reveal_all and obj_status in hidden_statuses:
             continue

@@ -287,6 +287,37 @@ export const AcrylicModal = ({
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current?.();
+        return;
+      }
+      if (e.key === 'Tab' && isTopEscapeLayer(token)) {
+        const node = dialogRef.current;
+        if (!node) return;
+        const focusables = Array.from(
+          node.querySelectorAll(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => {
+          if (el.hasAttribute('disabled')) return false;
+          if (el.closest('[aria-hidden="true"]')) return false;
+          return true;
+        });
+        if (focusables.length === 0) {
+          e.preventDefault();
+          node.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || active === node || !node.contains(active)) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (active === last || !node.contains(active)) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);

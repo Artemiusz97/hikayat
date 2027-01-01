@@ -551,6 +551,21 @@ def get_phone_device_name(device_key: str, language: str = "en") -> str:
     return getattr(en, "PHONE_DEVICE_NAMES", {}).get(norm, norm.replace("_", " ").title())
 
 
+def get_phone_bounty_subtitle(subtitle: str, language: str = "en") -> str:
+    """Return the localized display subtitle for phone bounty/commission apps."""
+    raw = str(subtitle or "").strip()
+    if not raw:
+        return ""
+    norm = raw.lower().replace("&", " ").replace("-", "_").replace(" ", "_")
+    norm = "_".join(tok for tok in norm.split("_") if tok)
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "PHONE_BOUNTY_SUBTITLES", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "PHONE_BOUNTY_SUBTITLES", {}).get(norm, raw)
+
+
 def get_seasonal_ui_label(key: str, language: str = "en") -> str:
     """Return a localized Phase 3 seasonal mechanics UI label across all 5 languages."""
     norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")

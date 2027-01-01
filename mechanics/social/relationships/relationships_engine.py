@@ -841,21 +841,69 @@ def _parse_contact_basic_info(contact: Optional[dict]) -> dict:
     return b_info if isinstance(b_info, dict) else {}
 
 
+def _is_ephemeral_desire_npc(obj: Any) -> bool:
+    """Return True strictly for ephemeral Room of Desires partners or bystanders (`desire_*`)."""
+    if not isinstance(obj, dict):
+        return False
+    npc_id = str(obj.get("npc_id") or "").strip().lower()
+    if npc_id.startswith("desire_"):
+        return True
+    if obj.get("is_desire_room_partner") or obj.get("is_desire_room_bystander"):
+        return True
+    b_info = _parse_contact_basic_info(obj)
+    if b_info.get("is_desire_room_partner") or b_info.get("is_desire_room_bystander"):
+        return True
+    return False
+
+
+def _is_desire_room_exit_history_entry(h: dict) -> bool:
+    """Return True if a history entry represents exiting the Room of Desires back to the real world."""
+    if not isinstance(h, dict):
+        return False
+    if h.get("is_desire_room_exit"):
+        return True
+    if not h.get("is_desire_room"):
+        return False
+    if "➔" in str(h.get("location") or ""):
+        return True
+    lbl_low = str(h.get("label") or "").strip().lower()
+    if not lbl_low:
+        return False
+    if "wake up & leave" in lbl_low or "leave room of desires" in lbl_low:
+        return True
+    try:
+        from localization import SUPPORTED_LOCALES, get_desire_room_text
+
+        for _loc in SUPPORTED_LOCALES:
+            exit_lbl = str(get_desire_room_text("exit_action_label", _loc) or "").strip().lower()
+            if exit_lbl and exit_lbl in lbl_low:
+                return True
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return False
+
+
 def collect_met_npc_names(
     session: Optional[dict],
     party_npcs: Optional[list] = None,
     player_char_name: str = "",
+    *,
+    real_contact_names: Optional[Set[str]] = None,
 ) -> Set[str]:
     """
     Canonical set of lowercased NPC names physically encountered by the player
     across active party companions, current scene, persistent scene history, and turn history.
+    Excludes ephemeral Room of Desires partners/bystanders and Combat Simulation entries.
     """
     met_names: Set[str] = set()
+    party_set: Set[str] = set()
     for p in (party_npcs or []):
-        if isinstance(p, dict) and p.get("name"):
-            met_names.add(str(p["name"]).strip().lower())
-        elif isinstance(p, str) and p.strip():
-            met_names.add(p.strip().lower())
+        nm_p = str(p["name"]).strip().lower() if isinstance(p, dict) and p.get("name") else (p.strip().lower() if isinstance(p, str) and p.strip() else "")
+        if nm_p:
+            met_names.add(nm_p)
+            party_set.add(nm_p)
 
     if not session or not isinstance(session, dict):
         met_names.discard("")
@@ -864,61 +912,153 @@ def collect_met_npc_names(
             met_names.discard(player_char_name.strip().lower())
         return met_names
 
-    for n in (session.get("current_npcs") or []):
-        if isinstance(n, dict) and n.get("name"):
-            met_names.add(str(n["name"]).strip().lower())
-        elif isinstance(n, str) and n.strip():
-            met_names.add(n.strip().lower())
-
-    dp = session.get("dialogue_partner")
-    if isinstance(dp, str) and dp.strip():
-        met_names.add(dp.strip().lower())
-    elif isinstance(dp, list):
-        for item in dp:
-            if item and str(item).strip():
-                met_names.add(str(item).strip().lower())
-
-    for dp_item in (session.get("dialogue_partners") or []):
-        if dp_item and str(dp_item).strip():
-            met_names.add(str(dp_item).strip().lower())
-
-    for n in (session.get("met_npc_names") or []):
-        if isinstance(n, str) and n.strip():
-            met_names.add(n.strip().lower())
-
     extra = session.get("extra")
     if not isinstance(extra, dict) and isinstance(session.get("extra_json"), str):
         try:
             extra = json.loads(session["extra_json"])
         except Exception:
             extra = {}
-    if isinstance(extra, dict):
-        for n in (extra.get("met_npc_names") or []):
-            if isinstance(n, str) and n.strip():
-                met_names.add(n.strip().lower())
+    if not isinstance(extra, dict):
+        extra = {}
 
+    active_ephemeral_desire_names: Set[str] = set()
+    for n in (session.get("current_npcs") or []):
+        if _is_ephemeral_desire_npc(n) and n.get("name"):
+            active_ephemeral_desire_names.add(str(n["name"]).strip().lower())
+
+    d_state = session.get("desire_room_state")
+    if not isinstance(d_state, dict):
+        d_state = extra.get("desire_room_state")
+    if isinstance(d_state, str) and d_state.strip():
+        try:
+            d_state = json.loads(d_state)
+        except Exception:
+            d_state = {}
+    if isinstance(d_state, dict):
+        d_p_names = d_state.get("partner_names") or []
+        d_p_ids = d_state.get("partner_npc_ids") or []
+        for idx_dp, raw_dp_nm in enumerate(d_p_names):
+            dp_nm_low = str(raw_dp_nm or "").strip().lower()
+            if not dp_nm_low:
+                continue
+            dp_id_low = str(d_p_ids[idx_dp]).strip().lower() if idx_dp < len(d_p_ids) else ""
+            if not dp_id_low or dp_id_low.startswith("desire_"):
+                active_ephemeral_desire_names.add(dp_nm_low)
+
+    real_world_confirmed: Set[str] = set()
+    for n in (session.get("current_npcs") or []):
+        if _is_ephemeral_desire_npc(n):
+            continue
+        if isinstance(n, dict) and n.get("name"):
+            nm_c = str(n["name"]).strip().lower()
+            met_names.add(nm_c)
+            real_world_confirmed.add(nm_c)
+        elif isinstance(n, str) and n.strip():
+            nm_c = n.strip().lower()
+            met_names.add(nm_c)
+            real_world_confirmed.add(nm_c)
+
+    dp = session.get("dialogue_partner")
+    if isinstance(dp, str) and dp.strip():
+        dp_low = dp.strip().lower()
+        if dp_low not in active_ephemeral_desire_names:
+            met_names.add(dp_low)
+    elif isinstance(dp, list):
+        for item in dp:
+            if item and str(item).strip():
+                dp_low = str(item).strip().lower()
+                if dp_low not in active_ephemeral_desire_names:
+                    met_names.add(dp_low)
+
+    for dp_item in (session.get("dialogue_partners") or []):
+        if dp_item and str(dp_item).strip():
+            dp_low = str(dp_item).strip().lower()
+            if dp_low not in active_ephemeral_desire_names:
+                met_names.add(dp_low)
+
+    desire_hist_candidates: Set[str] = set()
     for h in (session.get("history") or []):
         if not isinstance(h, dict):
             continue
+        if h.get("is_combat_sim"):
+            continue
+        if h.get("is_desire_room"):
+            if _is_desire_room_exit_history_entry(h):
+                for ru in (h.get("relationship_updates") or []):
+                    if isinstance(ru, dict) and ru.get("npc_name"):
+                        desire_hist_candidates.add(str(ru["npc_name"]).strip().lower())
+            else:
+                for w in (h.get("witnessed_by") or []):
+                    if isinstance(w, str) and w.strip():
+                        desire_hist_candidates.add(w.strip().lower())
+                hist_dp = h.get("dialogue_partner")
+                if isinstance(hist_dp, str) and hist_dp.strip():
+                    desire_hist_candidates.add(hist_dp.strip().lower())
+                elif isinstance(hist_dp, list):
+                    for item in hist_dp:
+                        if item and str(item).strip():
+                            desire_hist_candidates.add(str(item).strip().lower())
+                for ru in (h.get("relationship_updates") or []):
+                    if isinstance(ru, dict) and ru.get("npc_name"):
+                        desire_hist_candidates.add(str(ru["npc_name"]).strip().lower())
+                for n in (h.get("current_npcs") or h.get("present_npcs") or []):
+                    if isinstance(n, dict) and n.get("name"):
+                        desire_hist_candidates.add(str(n["name"]).strip().lower())
+                    elif isinstance(n, str) and n.strip():
+                        desire_hist_candidates.add(n.strip().lower())
+            continue
+
         for w in (h.get("witnessed_by") or []):
             if isinstance(w, str) and w.strip():
-                met_names.add(w.strip().lower())
+                nm_h = w.strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
         hist_dp = h.get("dialogue_partner")
         if isinstance(hist_dp, str) and hist_dp.strip():
-            met_names.add(hist_dp.strip().lower())
+            nm_h = hist_dp.strip().lower()
+            met_names.add(nm_h)
+            real_world_confirmed.add(nm_h)
         elif isinstance(hist_dp, list):
             for item in hist_dp:
                 if item and str(item).strip():
-                    met_names.add(str(item).strip().lower())
+                    nm_h = str(item).strip().lower()
+                    met_names.add(nm_h)
+                    real_world_confirmed.add(nm_h)
         for ru in (h.get("relationship_updates") or []):
             if isinstance(ru, dict) and ru.get("npc_name"):
-                met_names.add(str(ru["npc_name"]).strip().lower())
+                nm_h = str(ru["npc_name"]).strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
         for n in (h.get("current_npcs") or h.get("present_npcs") or []):
             if isinstance(n, dict) and n.get("name"):
-                met_names.add(str(n["name"]).strip().lower())
+                nm_h = str(n["name"]).strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
             elif isinstance(n, str) and n.strip():
-                met_names.add(n.strip().lower())
+                nm_h = n.strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
 
+    protected_real = (
+        real_world_confirmed
+        | party_set
+        | ({str(x).strip().lower() for x in (real_contact_names or ()) if str(x or "").strip()} - active_ephemeral_desire_names)
+    )
+    polluted_desire_names = active_ephemeral_desire_names | (desire_hist_candidates - protected_real)
+
+    for n in (session.get("met_npc_names") or []):
+        if isinstance(n, str) and n.strip():
+            nm_m = n.strip().lower()
+            if nm_m not in polluted_desire_names:
+                met_names.add(nm_m)
+
+    for n in (extra.get("met_npc_names") or []):
+        if isinstance(n, str) and n.strip():
+            nm_m = n.strip().lower()
+            if nm_m not in polluted_desire_names:
+                met_names.add(nm_m)
+
+    met_names -= active_ephemeral_desire_names
     met_names.discard("")
     met_names.discard("none")
     if player_char_name:
@@ -1201,6 +1341,10 @@ def is_unlocked_contact(
     if _is_non_personal_contact_entity(contact, b_info):
         return False
     if b_info.get("is_desire_room_partner"):
+        if preloaded_session is not None:
+            from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+            return bool(is_session_in_desire_room(preloaded_session))
         return True
     if b_info.get("offscreen_ripple_only") and not b_info.get("met_in_person"):
         return False
@@ -1288,6 +1432,8 @@ def is_npc_discovered_by_player(
 
     b_info = _parse_contact_basic_info(contact)
     if contact is not None:
+        if _is_ephemeral_desire_npc(contact):
+            return False
         if b_info.get("offscreen_ripple_only") and not (
             b_info.get("met_in_person")
             or contact.get("last_in_person_ts")

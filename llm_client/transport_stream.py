@@ -22,6 +22,7 @@ from .capabilities import (
     _PENALTY_PARAM_UNSUPPORTED,
     _REASONING_PARAM_UNSUPPORTED,
     _STREAM_USAGE_UNSUPPORTED,
+    _apply_openai_prompt_cache_key,
     _backoff_sleep,
     _build_candidate_extra_body,
     _effective_json_max_tokens,
@@ -289,8 +290,11 @@ async def _call_llm_json_stream_live(
                     use_utility=use_utility,
                     is_nsfw=is_nsfw,
                 )
-                if prompt_cache_key:
-                    kwargs["prompt_cache_key"] = prompt_cache_key
+                _apply_openai_prompt_cache_key(
+                    kwargs,
+                    prompt_cache_key,
+                    client.chat.completions.create,
+                )
 
                 known_cap = _MODEL_CAPABILITIES.get(cache_key)
                 supports_json_mode = (

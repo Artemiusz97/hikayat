@@ -403,7 +403,10 @@
     "base_timing": "Masa asas",
     "baseline_init": "Asas",
     "inspect_short": "Periksa",
-    "hide_short": "Tutup"
+    "hide_short": "Tutup",
+    "stability_label": "Kestabilan",
+    "breached_badge": "Runtuh",
+    "staggered_badge": "Tergoyah"
   },
   "inventory": {
     "all": "Semua",
@@ -1016,7 +1019,15 @@
     "unawakened_tooltip_desc": "Orang biasa tanpa kebolehan semula jadi. Menggunakan HP fizikal standard dengan MP dinyahdayakan (0 MP).",
     "unawakened_tooltip_offense": "Senjata biasa vs. Anomali: -50% DMG · Tidak dapat mencederakan Tidak Berjasad (kelengkapan anomali/unsur memintasnya).",
     "unawakened_tooltip_defense": "Menerima +50% DMG daripada Anomali.",
-    "unawakened_tooltip_party": "Boleh dijadikan Kenalan; tidak boleh menyertai kumpulan tempur."
+    "unawakened_tooltip_party": "Boleh dijadikan Kenalan; tidak boleh menyertai kumpulan tempur.",
+    "age_label": "Umur {{age}}",
+    "vault_facility_label": "Fasiliti Bilik Kebal",
+    "category_label": "Kategori",
+    "safehouse_rest_tip": "Pulihkan HP & MP di Rumah Selamat Puak",
+    "rest_rep_hint": "Memerlukan kedudukan Disukai (+1 Rep)",
+    "active_status": "Aktif",
+    "you_badge": "Anda",
+    "hq_label": "Ibu Pejabat"
   },
   "scene": {
     "title": "Babak & Dunia",
@@ -1274,7 +1285,16 @@
     "aroused_source_sensitive_spot": "Titik sensitif",
     "aroused_source_kink_desire": "Hasrat & kegemaran",
     "aroused_source_service_act": "Memberi kenikmatan",
-    "aroused_source_voyeur_watch": "Memerhati"
+    "aroused_source_voyeur_watch": "Memerhati",
+    "minutes_short": "{{count}} min",
+    "clothing_summary_fully_clothed": "Berpakaian Penuh",
+    "clothing_summary_disheveled": "Comot",
+    "clothing_summary_underwear_only": "Pakaian Dalam Sahaja",
+    "clothing_summary_topless": "Tanpa Baju",
+    "clothing_summary_shirtless": "Tidak Berbaju",
+    "clothing_summary_bottomless": "Tanpa Seluar",
+    "clothing_summary_fully_naked": "Bogel Sepenuhnya",
+    "resonance_hard_limit": "Had Mutlak"
   },
   "conditions": {
     "aroused": "Terangsang",
@@ -1764,12 +1784,29 @@
     "group_window_scale": "Tetingkap & Skala",
     "group_visual_effects": "Kesan Visual",
     "window_style": "Gaya Tetingkap",
+    "hud_layout": "Susun Atur HUD",
+    "hud_layout_style_1": "Gaya 1",
+    "hud_layout_style_2": "Gaya 2",
+    "hud_layout_style_3": "Gaya 3",
+    "hud_layout_desc_style_1": "Kawalan di kiri atas · Masa, Kalendar & Cuaca di kanan atas.",
+    "hud_layout_desc_style_2": "Kawalan & status di kiri atas · Panel babak rapat ke atas.",
+    "hud_layout_desc_style_3": "Masa, Kalendar & Cuaca di tengah · Panel babak rapat ke atas.",
     "timeskip_control": "Kawalan Langkau Masa",
     "timeskip_slider": "Gelangsar",
     "timeskip_dial": "Dail Jam",
     "season_days_short": "{{days}}h",
     "audio_sfx_group": "Kesan Bunyi",
-    "audio_voice_group": "Penceritaan Suara"
+    "audio_voice_group": "Penceritaan Suara",
+    "telemetry_probe_check_sentinel_structure": "Bahagian penanda berjaya dihuraikan",
+    "telemetry_probe_check_zero_stat_leak": "Tiada angka stat atau tag JSON mentah",
+    "telemetry_probe_check_presence_isolation": "NPC tiada dikecualikan",
+    "telemetry_probe_check_choices_valid": "Sekurang-kurangnya 2 pilihan dikembalikan",
+    "telemetry_probe_check_language_match": "Padanan bahasa",
+    "telemetry_probe_check_json_schema": "JSON klasifikasi tindakan sah",
+    "telemetry_probe_check_valid_stat_intent": "Medan stat & niat sah",
+    "telemetry_probe_check_no_refusal": "Tiada prosa penolakan dikesan",
+    "telemetry_probe_check_budget_timeout": "Had masa ujian kesediaan",
+    "telemetry_probe_fallback_note": "Sandaran untuk {{model}}"
   },
   "dashboard": {
     "welcome": "Selamat kembali,",
@@ -2359,7 +2396,10 @@
     "exp_performed_and_received": "Kedua-dua",
     "exp_given": "Memberi",
     "exp_given_and_received": "Kedua-dua",
-    "awakened_tier_badge": "Terjaga · T{{tier}}"
+    "awakened_tier_badge": "Terjaga · T{{tier}}",
+    "hard_limit_badge": "Had Mutlak",
+    "size_plain": "Saiz",
+    "bust_plain": "Dada"
   },
   "phone": {
     "load_older_messages": "Muat mesej lebih lama",
@@ -2409,7 +2449,15 @@
       "pact_breach": "Amaran Pelanggaran Pakatan",
       "tithe_due_soon": "Ufti Pakatan Hampir Tiba",
       "unread_dms": "{{count}} Mesej Belum Dibaca",
-      "unread_feed": "{{count}} Siaran Baharu"
+      "unread_feed": "{{count}} Siaran Baharu",
+      "unread_dms_one": "{{count}} Mesej Belum Dibaca",
+      "unread_dms_few": "{{count}} Mesej Belum Dibaca",
+      "unread_dms_many": "{{count}} Mesej Belum Dibaca",
+      "unread_dms_other": "{{count}} Mesej Belum Dibaca",
+      "unread_feed_one": "{{count}} Siaran Baharu",
+      "unread_feed_few": "{{count}} Siaran Baharu",
+      "unread_feed_many": "{{count}} Siaran Baharu",
+      "unread_feed_other": "{{count}} Siaran Baharu"
     },
     "apps": {
       "photos": "Peti Foto",
@@ -2622,7 +2670,9 @@
       "cat_misc": "Lain-lain",
       "default_item_desc": "Barangan penghantaran kurier",
       "offline_catalog": "Rangkaian kurier tidak tersedia di luar talian.",
-      "slots_bonus": "+{{count}} Slot"
+      "slots_bonus": "+{{count}} Slot",
+      "quick_equip_failed": "Gagal melengkapkan item.",
+      "quick_pin_failed": "Gagal menyemat item."
     },
     "bounties": {
       "refresh_title": "Segarkan Permintaan Buletin",
@@ -2972,7 +3022,7 @@
     "gift_btn": "Hadiah"
   },
   "atlas": {
-    "title": "Atlas Dunia & Perjalanan Pantas",
+    "title": "Atlas Dunia",
     "active_leads": "⭐ {{count}} Petunjuk Misi Aktif",
     "active_leads_plural": "⭐ {{count}} Petunjuk Misi Aktif",
     "current_position": "Kedudukan Semasa:",
@@ -2983,7 +3033,8 @@
     "here": "Di Sini",
     "traveling": "Sedang Berjalan...",
     "travel": "Pergi",
-    "travel_with_tag": "Pergi ({{tag}})",
+    "travel_with_tag": "Pergi · {{tag}}",
+    "jump_to_current": "Pergi ke lokasi semasa",
     "travel_here": "Pergi ke Sini",
     "charting": "Memetakan kawasan dan titik pandu yang ditemui...",
     "no_regions_title": "Tiada Kawasan Dipetakan Lagi",
@@ -4169,7 +4220,8 @@
     "op_morning_after_late_start": "Mula Pagi Lewat",
     "op_seasonal_venue_pivot": "Peralihan Dalaman Musim Sejuk",
     "op_sunset_curfew": "Perintah berkurung jam {{time}}",
-    "op_storm_shelter_advisory": "Nasihat Perlindungan Ribut"
+    "op_storm_shelter_advisory": "Nasihat Perlindungan Ribut",
+    "today": "Hari Ini"
   },
   "weather": {
     "arch_clear": "Langit Cerah",
@@ -4554,6 +4606,11 @@
     "auto_active": "Auto · {{name}}",
     "pattern_only": "Corak sahaja",
     "pattern_only_desc": "Sembunyikan karya latar untuk permukaan kaca kabur yang bersih",
+    "scrim_intensity": "Kegelapan & Warna Tema",
+    "scrim_intensity_desc": "Laras kegelapan dan warna ambien tema pada karya latar. Tetapkan 0% untuk warna asal.",
+    "scrim_off": "Mati",
+    "scrim_subtle": "Halus",
+    "scrim_default": "Lalai",
     "groups": {
       "sakura": "Koleksi Sakura",
       "realms": "Alam & Menu"

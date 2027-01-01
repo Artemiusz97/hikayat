@@ -201,7 +201,17 @@ def _apply_aftercare_postures_and_contact(
     player_name: str,
     partner_contacts: list[dict[str, Any]],
     target_p: str,
+    *,
+    is_partial: bool = False,
 ) -> None:
+    if is_partial and partner_contacts:
+        actors = updated_phys.get("actors", {})
+        for pc_item in partner_contacts:
+            pn = pc_item.get("name", "")
+            mk = match_actor_key(pn, actors) if pn else None
+            if mk and mk in actors:
+                actors[mk]["posture"] = f"Resting against {player_name} in quiet aftercare"
+        return
     if partner_contacts and len(partner_contacts) >= 2:
         p_names_list = [c.get("name", "") for c in partner_contacts if c.get("name")]
         p_names_str = " and ".join(p_names_list)
@@ -904,6 +914,35 @@ def _extract_action_sub_intent(actions: list[Any] | None) -> str:
     return ""
 
 
+def _persist_afterglow_drive_states(
+    pctx: _PhysicalReductionContext,
+    sess_dict: dict[str, Any],
+    targets: list[dict[str, Any]],
+) -> None:
+    if not pctx.session_id:
+        return
+    curr_day = int((sess_dict or {}).get("current_day") or 1)
+    curr_min = int(480 if (sess_dict or {}).get("current_minute") is None else (sess_dict or {}).get("current_minute"))
+    block_key = str((sess_dict or {}).get("block_key") or get_time_block_key(curr_min) or "afternoon")
+    turn_num = int((sess_dict or {}).get("turn_count") or 0)
+    for pc_item in targets:
+        if not isinstance(pc_item, dict):
+            continue
+        raw_id = pc_item.get("npc_id") or pc_item.get("npc_key") or pc_item.get("name") or ""
+        nid = db.canon_social_npc_id(str(raw_id))
+        if not nid:
+            continue
+        try:
+            cur_ds = db.get_npc_drive_state(pctx.session_id, nid) or {}
+            cur_ds["state"] = "afterglow"
+            cur_ds["day"] = curr_day
+            cur_ds["block_key"] = block_key
+            cur_ds["heat"] = min(int(cur_ds.get("heat") or 0), 20)
+            db.upsert_npc_drive_state(pctx.session_id, nid, cur_ds, turn_updated=turn_num)
+        except sqlite3.Error as exc_err:
+            log.debug("Could not persist afterglow drive state for %s: %s", nid, exc_err)
+
+
 def _enter_s6_aftercare_and_afterglow(
     pctx: _PhysicalReductionContext,
     sess_dict: dict[str, Any],
@@ -928,28 +967,11 @@ def _enter_s6_aftercare_and_afterglow(
         pctx.outcome["intimate_update"]["stage"] = "S6"
         pctx.outcome["intimate_update"]["stage_key"] = STAGE_KEY_MAP["S6"]
 
-    if not pctx.session_id:
-        return
-    curr_day = int((sess_dict or {}).get("current_day") or 1)
-    curr_min = int(480 if (sess_dict or {}).get("current_minute") is None else (sess_dict or {}).get("current_minute"))
-    block_key = str((sess_dict or {}).get("block_key") or get_time_block_key(curr_min) or "afternoon")
-    turn_num = int((sess_dict or {}).get("turn_count") or 0)
-    for pc_item in (partner_contacts or ([partner_contact] if partner_contact else [])):
-        if not isinstance(pc_item, dict):
-            continue
-        raw_id = pc_item.get("npc_id") or pc_item.get("npc_key") or pc_item.get("name") or ""
-        nid = db.canon_social_npc_id(str(raw_id))
-        if not nid:
-            continue
-        try:
-            cur_ds = db.get_npc_drive_state(pctx.session_id, nid) or {}
-            cur_ds["state"] = "afterglow"
-            cur_ds["day"] = curr_day
-            cur_ds["block_key"] = block_key
-            cur_ds["heat"] = min(int(cur_ds.get("heat") or 0), 20)
-            db.upsert_npc_drive_state(pctx.session_id, nid, cur_ds, turn_updated=turn_num)
-        except sqlite3.Error as exc_err:
-            log.debug("Could not persist afterglow drive state for %s: %s", nid, exc_err)
+    _persist_afterglow_drive_states(
+        pctx,
+        sess_dict,
+        partner_contacts or ([partner_contact] if partner_contact else []),
+    )
 
 
 def _apply_aftercare_transition(
@@ -961,6 +983,93 @@ def _apply_aftercare_transition(
     is_female_player: bool,
     target_p: str,
 ) -> None:
+    _all_pc_ac = list(partner_contacts or ([partner_contact] if partner_contact else []))
+    _pre_pt_targets = {
+        str(t).strip().lower()
+        for t in ((pctx.pre_intimate_dict or {}).get("partial_aftercare_targets") or [])
+        if str(t).strip()
+    }
+    _flow_ac = pctx.updated_phys.get("intimacy_flow") if isinstance(pctx.updated_phys.get("intimacy_flow"), dict) else {}
+    _p_stages_ac = _flow_ac.get("partner_stages") if isinstance(_flow_ac.get("partner_stages"), dict) else {}
+    _targeted_pcs = [
+        pc for pc in _all_pc_ac
+        if isinstance(pc, dict) and str(pc.get("name") or "").strip().lower() in _pre_pt_targets
+    ]
+    _rem_active_stages = [
+        normalize_stage_code(st, default="S0")
+        for pk, st in _p_stages_ac.items()
+        if str(pk).strip().lower() not in _pre_pt_targets
+        and normalize_stage_code(st, default="S0") in ("S1", "S2", "S3", "S4", "S5")
+    ]
+    _is_partial_ac = bool(
+        _targeted_pcs
+        and len(_targeted_pcs) < len(_all_pc_ac)
+        and _rem_active_stages
+    )
+    if _is_partial_ac:
+        _apply_aftercare_postures_and_contact(
+            pctx.updated_phys,
+            pctx.player_name,
+            _targeted_pcs,
+            ", ".join(str(c.get("name") or "").strip() for c in _targeted_pcs if c.get("name")),
+            is_partial=True,
+        )
+        _max_rem_stage = max(
+            _rem_active_stages,
+            key=lambda s: STAGE_ORDER.index(s) if s in STAGE_ORDER else 0,
+        )
+        _flow_ac["stage"] = _max_rem_stage
+        _flow_ac["stage_key"] = STAGE_KEY_MAP.get(_max_rem_stage, _flow_ac.get("stage_key"))
+        exc_part = pctx.updated_phys.setdefault("excitement", {})
+        if isinstance(exc_part, dict):
+            exc_part["active"] = True
+            exc_part["bar_visible"] = True
+            exc_part["stage"] = _max_rem_stage
+            exc_part["stage_key"] = STAGE_KEY_MAP.get(_max_rem_stage, exc_part.get("stage_key"))
+        if isinstance(pctx.outcome.get("intimate_update"), dict):
+            pctx.outcome["intimate_update"]["active"] = True
+            pctx.outcome["intimate_update"]["bar_visible"] = True
+            pctx.outcome["intimate_update"]["stage"] = _max_rem_stage
+            pctx.outcome["intimate_update"]["stage_key"] = STAGE_KEY_MAP.get(
+                _max_rem_stage,
+                pctx.outcome["intimate_update"].get("stage_key"),
+            )
+        _persist_afterglow_drive_states(pctx, sess_dict, _targeted_pcs)
+        try:
+            was_premature_ac = bool((pctx.updated_phys.get("excitement") or {}).get("premature_finish"))
+            unsat_partners_ac = {
+                str(x).lower().strip()
+                for x in ((pctx.updated_phys.get("excitement") or {}).get("unsatisfied_partners") or [])
+                if x
+            }
+            if (pctx.updated_phys.get("excitement") or {}).get("unsatisfied_partner"):
+                unsat_partners_ac.add(str(pctx.updated_phys["excitement"]["unsatisfied_partner"]).lower().strip())
+            climax_st_ac = pctx.updated_phys.get("climax_state") or {}
+            pl_clim_ac = bool(climax_st_ac.get("player_climaxed", False))
+            pt_clim_ac = bool(climax_st_ac.get("partner_climaxed", False))
+            pt_map_ac = climax_st_ac.get("partner_climaxes") if isinstance(climax_st_ac.get("partner_climaxes"), dict) else {}
+            in_refr, refr_mins = is_in_refractory_cooldown(sess_dict, pctx.updated_phys)
+            if not in_refr and (pl_clim_ac or pt_clim_ac):
+                p_end_ac = int(player_dict.get("end_") or player_dict.get("endurance") or 10) if isinstance(player_dict, dict) else 10
+                in_refr, refr_mins = _ensure_refractory_clock_active(sess_dict, pctx.updated_phys, p_end_ac)
+            if in_refr and refr_mins > 0:
+                exc_ac = pctx.updated_phys.setdefault("excitement", {})
+                for pc_item in _targeted_pcs:
+                    if isinstance(pc_item, dict) and pc_item.get("name"):
+                        pc_name_ac = str(pc_item.get("name")).strip()
+                        pc_name_low_ac = pc_name_ac.lower()
+                        if pc_name_low_ac in unsat_partners_ac or (was_premature_ac and not pt_clim_ac):
+                            p_did_climax_ac = False
+                        elif pt_map_ac:
+                            m_k_ac = match_actor_key(pc_name_ac, pt_map_ac)
+                            p_did_climax_ac = bool(pt_map_ac.get(m_k_ac or pc_name_ac, False))
+                        else:
+                            p_did_climax_ac = pt_clim_ac or (not pl_clim_ac and not was_premature_ac)
+                        _apply_contact_recovery_status(pctx, pc_item, refr_mins, did_climax=p_did_climax_ac, exc_dict=exc_ac)
+        except Exception as e:
+            log.debug("Could not apply partial aftercare recovery status: %s", e)
+        return
+
     _apply_aftercare_postures_and_contact(pctx.updated_phys, pctx.player_name, partner_contacts, target_p)
     was_premature_ac = bool((pctx.updated_phys.get("excitement") or {}).get("premature_finish"))
     unsat_partners_ac = {str(x).lower().strip() for x in ((pctx.updated_phys.get("excitement") or {}).get("unsatisfied_partners") or []) if x}

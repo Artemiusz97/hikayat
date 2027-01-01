@@ -29,22 +29,66 @@ const PhonePhotoLightbox = ({
 }) => {
   const onCloseRef = useRef(onClosePhoto);
   onCloseRef.current = onClosePhoto;
+  const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
 
   useEffect(() => {
     if (!photo) return undefined;
     const token = Symbol('phone-photo-lightbox');
     const unregister = registerEscapeLayer(token);
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = requestAnimationFrame(() => {
+      const node = dialogRef.current;
+      if (node && !node.contains(document.activeElement)) {
+        const closeBtn = node.querySelector('button:not(:disabled)');
+        if (closeBtn) closeBtn.focus({ preventScroll: true });
+        else node.focus({ preventScroll: true });
+      }
+    });
     const onKeyDown = (e) => {
       if (e.key === 'Escape' && !e.defaultPrevented && isTopEscapeLayer(token)) {
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current?.();
+        return;
+      }
+      if (e.key === 'Tab' && isTopEscapeLayer(token)) {
+        const node = dialogRef.current;
+        if (!node) return;
+        const focusables = Array.from(
+          node.querySelectorAll(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => !el.hasAttribute('disabled') && !el.closest('[aria-hidden="true"]'));
+        if (focusables.length === 0) {
+          e.preventDefault();
+          node.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || active === node || !node.contains(active)) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (active === last || !node.contains(active)) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       unregister();
+      cancelAnimationFrame(frame);
       window.removeEventListener('keydown', onKeyDown, true);
+      const prev = previousFocusRef.current;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
     };
   }, [photo]);
 
@@ -58,6 +102,8 @@ const PhonePhotoLightbox = ({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={photo.name || photo.contact_name || t('phone.vault.preview_aria', 'Media preview')}

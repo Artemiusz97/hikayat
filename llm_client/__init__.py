@@ -50,6 +50,7 @@ from .capabilities import (
     _REASONING_PARAM_UNSUPPORTED,
     _SESSION_CACHE_KEY_UNSUPPORTED,
     _STREAM_USAGE_UNSUPPORTED,
+    _apply_openai_prompt_cache_key,
     _backoff_sleep,
     _build_candidate_extra_body,
     _effective_json_max_tokens,

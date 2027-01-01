@@ -508,7 +508,7 @@ export default function CombatDeckGrid({
           combat_target: selectedTargetName,
         });
       } else {
-        onAction({ direct_choice: item, combat_target: selectedTargetName });
+        onAction({ direct_choice: item?._originalChoice || item, combat_target: selectedTargetName });
       }
       return true;
     },
@@ -577,6 +577,7 @@ export default function CombatDeckGrid({
     if (!fleeChoice) return base;
     const retreatCard = {
       ...fleeChoice,
+      _originalChoice: fleeChoice,
       _isTacticalRetreat: true,
       label: t('combat.tactical_retreat', 'Tactical Retreat'),
       description: isFleeLocked

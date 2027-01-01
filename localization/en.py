@@ -342,6 +342,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Arcane Slate",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Student Bulletin",
+    "hunter_commissions": "Hunter Commissions",
+    "field_commissions": "Field Commissions",
+    "client_gigs": "Client Gigs",
+    "contract_missions": "Contract Missions",
+    "errands_gigs": "Errands & Gigs",
+    "local_tasks": "Local Tasks",
+    "guild_postings": "Guild Postings",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Cozy",
     "intensity_balanced": "Balanced",

@@ -97,6 +97,49 @@ const normalizeRealmNamesSet = (realmNames) => {
   return out;
 };
 
+export const getSceneLocationHeaderParts = (session, fallback = 'Hikayat') => {
+  const raw = session?.current_location || '';
+  const cleanRaw = dedupeLocationStutter(String(raw).trim());
+  let parts = cleanRaw
+    .split(/\s*(?:->|→|➔|✖|>|›|»|\|)\s*/)
+    .map((part) => dedupeLocationStutter(part.trim()))
+    .filter(Boolean);
+
+  while (parts.length > 1 && parts[parts.length - 1].toLowerCase() === 'main area') {
+    parts.pop();
+  }
+
+  const realmSet = normalizeRealmNamesSet([
+    session?.active_realm_name,
+    session?.realm_hud?.realm_name,
+    session?.current_realm?.name,
+  ]);
+  while (parts.length >= 4 && realmSet.has(parts[0].toLowerCase())) {
+    parts = parts.slice(1);
+  }
+
+  if (parts.length === 0) {
+    return { primary: session?.scene_title || fallback, secondary: '' };
+  }
+  if (parts.length === 1) {
+    return { primary: parts[0], secondary: '' };
+  }
+  if (parts.length === 2) {
+    return { primary: parts[1], secondary: '' };
+  }
+
+  const primary = parts[1];
+  const primaryLow = primary.toLowerCase();
+  const tail = [];
+  for (const seg of parts.slice(2)) {
+    const segLow = seg.toLowerCase();
+    if (segLow === primaryLow) continue;
+    if (tail.length > 0 && tail[tail.length - 1].toLowerCase() === segLow) continue;
+    tail.push(seg);
+  }
+  return { primary, secondary: tail.join(' · ') };
+};
+
 export const formatCleanLocation = (
   rawLoc,
   { includeZone = true, style = 'badge', realmNames = null, roomDepth = null } = {}

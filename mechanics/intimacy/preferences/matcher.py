@@ -218,10 +218,10 @@ def evaluate_turn_preferences(
                 break
 
     def _is_hit(pid: str) -> bool:
-        if pid in structured_hits:
-            return True
         if pid in blocked_dir:
             return False
+        if pid in structured_hits:
+            return True
         sp = INTIMATE_PREFERENCE_CATALOG.get(pid)
         if not sp:
             return False
@@ -253,7 +253,7 @@ def evaluate_turn_preferences(
         if pid in env_hits:
             matched_dislike_ids.append(pid)
             matched_behavioral_dislike_ids.append(pid)
-        elif not explicit_like_phrase_hit and _is_hit(pid):
+        elif (pid in structured_hits and pid not in blocked_dir) or (not explicit_like_phrase_hit and _is_hit(pid)):
             matched_dislike_ids.append(pid)
             if sp and sp.domain == "dealbreakers":
                 matched_behavioral_dislike_ids.append(pid)

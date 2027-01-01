@@ -139,7 +139,7 @@ const ATLAS_ICON_SPECS = {
     labelFallback: 'Known Present',
     descKey: 'atlas.legend_npc_summary_desc',
     descFallback: 'Count of known characters currently at this location or visible inside.',
-    chipCls: 'bg-slate-900/70 text-gray-200 border-fantasy-border/75 hover:border-fantasy-accent/65',
+    chipCls: 'bg-white/[0.07] text-gray-100 border-fantasy-border/50 hover:border-fantasy-accent/65',
   },
 };
 
@@ -353,7 +353,7 @@ const WorldMapIconTooltip = ({
         onFocus={handleFocus}
         onBlur={handleBlur}
         className={`inline-flex items-center justify-center gap-1 rounded-md border text-[11px] leading-none px-1.5 py-1 min-h-[24px] min-w-[24px] transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent ${
-          className || 'bg-black/35 text-gray-200 border-fantasy-border/70 hover:border-fantasy-accent/70'
+          className || 'bg-white/[0.06] text-gray-200 border-fantasy-border/50 hover:border-fantasy-accent/70'
         }`}
       >
         <span aria-hidden="true" className="leading-none">

@@ -3,10 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { Contrast, Layers, RefreshCw, Sparkles, Type } from 'lucide-react';
 import {
   DEFAULT_ACRYLIC_OPACITY,
+  DEFAULT_BACKDROP_SCRIM_INTENSITY,
   DEFAULT_TEXT_SCALE,
   MAX_ACRYLIC_OPACITY,
+  MAX_BACKDROP_SCRIM_INTENSITY,
   MAX_TEXT_SCALE,
   MIN_ACRYLIC_OPACITY,
+  MIN_BACKDROP_SCRIM_INTENSITY,
   MIN_TEXT_SCALE,
   TEXT_SCALE_STEP,
   useUiPreferences,
@@ -31,8 +34,12 @@ const SettingsInterfaceTab = ({ isOpen }) => {
   const {
     acrylicMode,
     setAcrylicMode,
+    hudLayoutStyle,
+    setHudLayoutStyle,
     acrylicOpacity,
     setAcrylicOpacity,
+    backdropScrimIntensity,
+    setBackdropScrimIntensity,
     textScale,
     setTextScale,
     illustratedBackdrops,
@@ -115,6 +122,41 @@ const SettingsInterfaceTab = ({ isOpen }) => {
         </CollapsibleSection>
 
         <div className="pt-2 border-t border-fantasy-border/25">
+          <SettingRow
+            testId="setting-hud-layout-row"
+            title={t('settings.hud_layout', 'HUD Layout')}
+            description={
+              hudLayoutStyle === 'style_2'
+                ? t(
+                    'settings.hud_layout_desc_style_2',
+                    'Controls & status top-left · Scene rail flush to top.'
+                  )
+                : hudLayoutStyle === 'style_3'
+                  ? t(
+                      'settings.hud_layout_desc_style_3',
+                      'Time, Calendar & Weather centered · Scene rail flush to top.'
+                    )
+                  : t(
+                      'settings.hud_layout_desc_style_1',
+                      'Controls top-left · Time, Calendar & Weather top-right.'
+                    )
+            }
+            control={
+              <SettingSegmented
+                ariaLabel={t('settings.hud_layout', 'HUD Layout')}
+                value={hudLayoutStyle}
+                onChange={setHudLayoutStyle}
+                options={[
+                  { id: 'style_1', label: t('settings.hud_layout_style_1', 'Style 1') },
+                  { id: 'style_2', label: t('settings.hud_layout_style_2', 'Style 2') },
+                  { id: 'style_3', label: t('settings.hud_layout_style_3', 'Style 3') },
+                ]}
+              />
+            }
+          />
+        </div>
+
+        <div className="pt-2 border-t border-fantasy-border/25">
           <SettingSliderRow
             title={t('settings.text_size', 'Text Size')}
             value={textScale}
@@ -151,6 +193,37 @@ const SettingsInterfaceTab = ({ isOpen }) => {
           dimmed={!illustratedBackdrops}
           onChange={() => setAmbientSceneBackdrop(!ambientSceneBackdrop)}
         />
+
+        <div className="pt-2 border-t border-fantasy-border/25">
+          <SettingSliderRow
+            testId="setting-backdrop-scrim-row"
+            title={t('backdrop.scrim_intensity', 'Scrim & Theme Tint')}
+            description={t(
+              'backdrop.scrim_intensity_desc',
+              'Control theme dimming and ambient tint over background artwork. Set to 0% for raw wallpaper colors.'
+            )}
+            value={backdropScrimIntensity}
+            displayValue={
+              backdropScrimIntensity === 0
+                ? t('backdrop.scrim_off', 'Off')
+                : `${backdropScrimIntensity}%`
+            }
+            min={MIN_BACKDROP_SCRIM_INTENSITY}
+            max={MAX_BACKDROP_SCRIM_INTENSITY}
+            step={1}
+            disabled={!illustratedBackdrops}
+            dimmed={!illustratedBackdrops}
+            showReset={backdropScrimIntensity !== DEFAULT_BACKDROP_SCRIM_INTENSITY}
+            resetLabel={t('settings.reset_default', 'Reset')}
+            onReset={() => setBackdropScrimIntensity(DEFAULT_BACKDROP_SCRIM_INTENSITY)}
+            onChange={(e) => setBackdropScrimIntensity(Number(e.target.value))}
+            labels={[
+              t('backdrop.scrim_off', 'Off'),
+              t('backdrop.scrim_subtle', 'Subtle'),
+              t('backdrop.scrim_default', 'Default'),
+            ]}
+          />
+        </div>
 
         <SettingToggleRow
           title={t('settings.weather_particles_title', 'Ambient Weather Particles')}

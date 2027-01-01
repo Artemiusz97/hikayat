@@ -68,6 +68,15 @@ python scripts/package_release.py --dry-run
 ```
 
 - `run_release_gate.py` is read-only; it checks static findings, `scripts/static_baseline.json` zero-baseline, package dry-run, locale parity, table wiring, prompt hygiene, route auth, contract suites (including `tests/contracts/test_openapi_contract.py`), optional hot-path budgets, `web` ESLint (`npm run lint` + `npm run lint:tests`), Vitest, git/local-only hygiene, `web/dist/` freshness, and live DB fingerprint. Flags: `--json`, `--skip-tests`, `--strict-auth`, `--require-clean`.
+
+### Adversarial Diff Audit (`[MoA:AUDIT]`) Before Pushing / Opening the Release PR
+
+`run_release_gate.py` verifies deterministic contracts, lint, and tests, whereas cross-file behavioral bugs, presence/auth bypasses, save/load remapping gaps, and UI race conditions are caught by an adversarial **`[MoA:AUDIT]`** pass before opening the release PR. Suggest running one with a tailored copy-paste prompt:
+
+- **Pre-release / PR branch audit** (replace `<prev-release-or-main>` with the target base branch):
+  > `[MoA:AUDIT] Audit my branch diff against <prev-release-or-main> (mode="diff", base_ref="<prev-release-or-main>", depth="deep", include_coderabbit=true). Check Python mechanics, DB save/load & rollback parity, FastAPI auth boundaries, React state/a11y, and 5-locale consistency.`
+- **Per-feature cadence:** For large releases spanning many features, recommend running `[MoA:AUDIT]` (`depth="standard"`) on uncommitted changes after each feature before committing so diffs stay within shard limits.
+
 - Then build the clean archive:
   ```bash
   python scripts/package_release.py

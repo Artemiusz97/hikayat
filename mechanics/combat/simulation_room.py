@@ -338,7 +338,12 @@ def enter_combat_sim_room(
         if isinstance(raw_origin_dps, list) and raw_origin_dps:
             origin_dialogue_partners = [str(p).strip() for p in raw_origin_dps if str(p or "").strip()]
         elif isinstance(sess.get("dialogue_partner"), str) and sess["dialogue_partner"].strip():
-            origin_dialogue_partners = [sess["dialogue_partner"].strip()]
+            _raw_dp_s = sess["dialogue_partner"].strip()
+            if _raw_dp_s.startswith("["):
+                _decoded_dp = _parse_json_field(_raw_dp_s, [])
+                origin_dialogue_partners = [str(p).strip() for p in _decoded_dp if str(p or "").strip()] if isinstance(_decoded_dp, list) else [_raw_dp_s]
+            else:
+                origin_dialogue_partners = [_raw_dp_s]
         else:
             origin_dialogue_partners = []
         raw_origin_rep = origin_extra.get("latest_combat_report")
@@ -588,7 +593,7 @@ def clear_combat_sim_bout(
             combat_threat_ledger={},
             combat_boss_telegraph={},
         )
-        db.update_session(eff_sid, extra={"latest_combat_report": None})
+        db.update_session(eff_sid, extra={"latest_combat_report": None, "combat_round": None})
         return {
             "cleared_enemies": prev_count,
             "restored": rst_res,
@@ -670,7 +675,7 @@ def spawn_combat_sim_bout_instant(
             combat_boss_telegraph={},
             dialogue_partner=None,
             history_json=json.dumps(hist, default=str),
-            extra={"latest_combat_report": None},
+            extra={"latest_combat_report": None, "combat_round": None},
         )
         return {
             "enemies": enemies,

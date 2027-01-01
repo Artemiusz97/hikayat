@@ -554,18 +554,23 @@ def build_npc_promotion_payload(
         and not has_proper_prefix
         and is_generic_enemy_name_v2({"name": raw_name, "is_proper_named": enemy.get("is_proper_named")})
     )
-    previous_enemy_title = ""
+    previous_enemy_title = _clean_text(enemy.get("previous_enemy_title"))
+    _preserved_orig_name = _clean_text(enemy.get("original_enemy_name"))
+    _preserved_role_lbl = _clean_text(enemy.get("role_label"))
     if is_generic_name:
         det_rng = _deterministic_rng(enemy, {})
         gen_name = _clean_text(generate_person_name(scenario=eff_scen, gender=gender, rng=det_rng))
         name = gen_name or raw_name
-        previous_enemy_title = raw_name
-        role_hint = _clean_text(enemy.get("species_label") or raw_name)
-        role = role_hint if role_hint.lower().startswith("former ") else f"Former {role_hint}"
+        previous_enemy_title = previous_enemy_title or raw_name
+        role_hint = _clean_text(enemy.get("species_label") or previous_enemy_title or raw_name)
+        role = _preserved_role_lbl or (role_hint if role_hint.lower().startswith("former ") else f"Former {role_hint}")
         npc_id = _slugify_npc_id(name)
     else:
         name = raw_name
+        if _preserved_role_lbl:
+            role = _preserved_role_lbl
         npc_id = _clean_text(ident.get("npc_id")) or _slugify_npc_id(name)
+    _orig_enemy_out = _preserved_orig_name or raw_name
     disposition = "respectful" if norm_outcome in _RESPECTFUL_OUTCOMES else "wary"
     initial_score = _INITIAL_SCORE_BY_OUTCOME.get(norm_outcome, 0)
     traits = [_clean_text(t) for t in (ident.get("personality_traits") or ()) if _clean_text(t)]
@@ -624,7 +629,7 @@ def build_npc_promotion_payload(
         "promoted_from_enemy": True,
         "promotion_outcome": norm_outcome,
         "previous_enemy_title": previous_enemy_title,
-        "original_enemy_name": raw_name,
+        "original_enemy_name": _orig_enemy_out,
         "can_be_befriended": can_be_befriended,
         "can_be_recruited": can_be_recruited,
         "species_id": species_id,
@@ -659,7 +664,7 @@ def build_npc_promotion_payload(
         "promoted_from_enemy": True,
         "promotion_outcome": norm_outcome,
         "previous_enemy_title": previous_enemy_title,
-        "original_enemy_name": raw_name,
+        "original_enemy_name": _orig_enemy_out,
         "can_be_befriended": can_be_befriended,
         "can_be_recruited": can_be_recruited,
         "species_id": species_id,
@@ -668,7 +673,7 @@ def build_npc_promotion_payload(
     return {
         "npc_id": npc_id,
         "name": name,
-        "original_enemy_name": raw_name,
+        "original_enemy_name": _orig_enemy_out,
         "previous_enemy_title": previous_enemy_title,
         "gender": gender,
         "race": race,
